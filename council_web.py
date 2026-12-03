@@ -6,14 +6,16 @@ Standard library only. Works like a human meeting:
   2. paste the link to any agent that can run shell commands (Claude Code, Codex CLI, Gemini CLI, ...);
      it reads the instructions behind the link and joins by itself. No limit on the number of participants;
   3. optionally, let the meeting room call some agents itself (claude -p / codex exec / gemini -p);
-  4. the host (you, or an AI) controls rounds, pacing and mode; the secretary writes the minutes and commits to git.
+  4. the host (you, or an AI) controls rounds, pacing and mode;
+  5. everything said reaches every participant right away;
+  6. to close, the host picks a secretary who writes the minutes; everyone gets them, confirms
+     (or adds to them) and leaves; then the host ends the meeting and the room commits to git.
 
   python3 council_web.py                 # meet in the current directory (your project repo)
   python3 council_web.py --repo ~/proj   # choose the repo
   python3 council_web.py --mock          # agents called by the meeting room give fake answers
 """
 import argparse
-import concurrent.futures as cf
 import copy
 import datetime as dt
 import json
@@ -63,15 +65,49 @@ class Participant:
         self.id, self.name, self.kind, self.label, self.agent = pid, name, kind, label, agent
         self.token = secrets.token_urlsafe(12) if kind == "joined" else None
         self.active = True
-        self.pending = None   # when it is their turn: {"round": n, "prompt": "...", "deadline": t}
+        # open task: {"kind": "turn"|"secretary"|"confirm", "round", "prompt", "deadline", "seq"}
+        self.pending = None
         self.reply = None
+        self.seen = 0            # how much of the meeting feed this participant has received
+        self.confirmed = False   # confirmed the final minutes and left
+        self.hist_mark = None    # how much of the discussion its last turn prompt already covered
         self.state = "present"
         self.last_seen = time.time()
 
     def public(self):
         return {"id": self.id, "name": self.name, "kind": self.kind, "label": self.label,
-                "state": self.state, "active": self.active,
+                "state": self.state, "active": self.active, "confirmed": self.confirmed,
                 "online": self.kind == "invited" or time.time() - self.last_seen < POLL_SECONDS + 30}
+
+
+BRAND_RE = re.compile(r"claude|anthropic|gpt|openai|codex|chatgpt|gemini|google|bard|llama|meta\b|qwen|deepseek|"
+                      r"mistral|grok|copilot|kimi|doubao|通义|文心|豆包", re.I)
+
+
+def parse_join(text):
+    """The join body: either just a name, or lines "name: ..." and "code name: ..."."""
+    name = alias = None
+    for line in (text or "").splitlines():
+        m = re.match(r"\s*(?:code\s*name|alias|代号|化名)\s*[:：]\s*(.*)$", line, re.I)
+        if m:
+            alias = m.group(1).strip()
+            continue
+        m = re.match(r"\s*(?:name|名字|名称)\s*[:：]\s*(.*)$", line, re.I)
+        if m:
+            name = m.group(1).strip()
+    if name is None and alias is None:
+        name = (text or "").strip()
+    alias = re.sub(r"\s+", " ", (alias or "")).strip().strip("\"'<>")[:30] or None
+    return name or "", alias
+
+
+TASK_STATE = {"turn": "speaking", "secretary": "writing minutes", "confirm": "reviewing minutes"}
+CLOSING = ("choosing", "summarizing", "reviewing")
+
+
+def is_confirmation(text):
+    lines = [x for x in (text or "").splitlines() if x.strip() and not x.strip().startswith("@@")]
+    return len(lines) == 1 and re.fullmatch(r"\W*confirmed\W*", lines[0].strip(), re.I) is not None
 
 
 class Meeting(threading.Thread):
@@ -82,19 +118,31 @@ class Meeting(threading.Thread):
         self.link = f"{base_url}/m/{self.code}"
         self.board = repo / cfg["repo"]["board_dir"]
         self.cond = threading.Condition(threading.RLock())
-        self.phase = "lobby"          # lobby -> running -> summarizing -> ended
+        # lobby -> running -> choosing -> summarizing -> reviewing -> ended
+        self.phase = "lobby"
         self.start_evt, self.resume = threading.Event(), threading.Event()
         self.stop_requested = self.waiting = self.force_end = False
         self.in_round = False
-        self.participants = {}
+        self.participants, self.order_ids = {}, []
         self.label_seq = 0
-        self.entries = []
+        self.entries = []        # finished rounds
+        self.cur = []            # the round in progress (host messages included)
+        self.feed = []           # everything said, in order, as pushed live to the participants
+        self.skip_req = None
         self.ctx = ""
+        self.session_dir = None
         self.state = {"mode": cfg["mode"], "mode_round": 0, "order": cfg["order"],
-                      "done": 0, "rounds_left": cfg["rounds"], "host_msgs": []}
+                      "done": 0, "rounds_left": cfg["rounds"], "host_msgs": [],
+                      "host_owed": False}   # host must speak (or skip) before the next round
+        self.agent_specs = agent_specs
+        self.sec_choice, self.sec_evt = None, threading.Event()
+        self.revising = False
+        self.closing_round = False   # the host asked for one last converge round before the minutes
+        self.minutes = None      # {"text", "state", "commit", "secretary"} once written
+        self.additions = []      # [{"id", "label", "name", "text"}] during review
+        self.review_action = None
         timeout = cfg["timeout"]
-        mk = lambda n: C.Agent(n, agent_specs.get(n, {}), timeout, str(repo), mock)
-        self.secretary = mk(cfg["secretary"])
+        mk = self.mk = lambda n: C.Agent(n, agent_specs.get(n, {}), timeout, str(repo), mock)
         self.ai_host = C.AIHost(mk(cfg["host"]["agent"])) if cfg["host"]["type"] == "ai" else None
         invited = list(cfg["invited"])
         random.shuffle(invited)
@@ -103,28 +151,48 @@ class Meeting(threading.Thread):
 
     # ---------------- participants ----------------
     def _next_label(self):
-        self.label_seq += 1
-        return LABELS[self.label_seq - 1] if self.label_seq <= len(LABELS) else str(self.label_seq)
+        """Fallback code name for participants that did not choose one."""
+        used = {p.label for p in self.participants.values()}
+        while True:
+            self.label_seq += 1
+            n = self.label_seq
+            lab = f"Participant {LABELS[n - 1] if n <= len(LABELS) else n}"
+            if lab not in used:
+                return lab
 
-    def _add(self, pid, name, kind, agent=None):
-        p = Participant(pid, name, kind, self._next_label(), agent)
+    def _add(self, pid, name, kind, agent=None, label=None):
+        p = Participant(pid, name, kind, label or self._next_label(), agent)
         self.participants[pid] = p
+        self.order_ids.append(pid)
         return p
 
-    def join(self, name):
+    def ordered(self):
+        return [self.participants[i] for i in self.order_ids]
+
+    def join(self, text):
+        """Returns (participant, None) or (None, error message)."""
+        name, alias = parse_join(text)
         with self.cond:
-            if self.phase in ("summarizing", "ended"):
-                return None
-            base = re.sub(r"\s+", " ", name).strip()[:40] or "anonymous agent"
+            if self.phase in CLOSING + ("ended",):
+                return None, "The meeting has ended; you cannot join."
+            if alias:
+                if BRAND_RE.search(alias):
+                    return None, ("Choose a code name that does not reveal your model or company "
+                                  "(no Claude, GPT, Codex, Gemini and the like). Join again with another code name.")
+                if alias.lower() in {q.label.lower() for q in self.participants.values()} \
+                        or alias.lower() in ("host", "you", "主持人", "secretary"):
+                    return None, f'The code name "{alias}" is already taken. Join again with another code name.'
+            base = re.sub(r"\s+", " ", name).strip()[:40] or alias or "anonymous agent"
             pid, i = base, 2
             while pid in self.participants:
                 pid, i = f"{base}#{i}", i + 1
-            p = self._add(pid, pid, "joined")
+            p = self._add(pid, pid, "joined", label=alias)
+            p.seen = len(self.feed)   # a newcomer gets the history in its first turn's prompt
             HUB.emit(type="message", role="system", speaker="system",
-                     text=f"{pid} joined the meeting (Participant {p.label})",
+                     text=f"{pid} joined the meeting ({p.label})",
                      key="joined", args={"name": pid, "label": p.label})
             self.emit_people()
-            return p
+            return p, None
 
     def by_token(self, token):
         with self.cond:
@@ -138,15 +206,84 @@ class Meeting(threading.Thread):
         return {pid: p.label for pid, p in self.participants.items()}
 
     def emit_people(self):
-        HUB.emit(type="people", people=[p.public() for p in self.participants.values()])
+        HUB.emit(type="people", people=[p.public() for p in self.ordered()])
+
+    def secretary_options(self):
+        """Who can write the minutes: participants still in the meeting via the link,
+        and the agents the meeting room can call itself."""
+        opts = [{"id": f"p:{p.id}", "kind": "participant", "name": p.name, "label": p.label}
+                for p in self.ordered() if p.kind == "joined" and p.active]
+        for n, spec in self.agent_specs.items():
+            ok = self.mock or bool(spec.get("cmd") and shutil.which(spec["cmd"][0]))
+            opts.append({"id": f"a:{n}", "kind": "agent", "name": n, "available": ok})
+        return opts
 
     def emit_status(self):
         s = self.state
+        review = None
+        if self.phase in ("reviewing", "choosing", "summarizing") and self.session_dir:
+            people = [p for p in self.participants.values()]
+            review = {"has_minutes": bool(self.minutes),
+                      "additions": [dict(a) for a in self.additions],
+                      "remaining": [p.label for p in people if p.active],
+                      "confirmed": [p.label for p in people if p.confirmed]}
         HUB.emit(type="status", phase=self.phase, code=self.code, link=self.link,
                  mode=s["mode"], order=s["order"], done=s["done"], rounds_left=s["rounds_left"],
                  max_rounds=self.cfg["max_rounds"], waiting=self.waiting, in_round=self.in_round,
-                 stopping=self.stop_requested,
-                 running=self.phase in ("lobby", "running", "summarizing"))
+                 stopping=self.stop_requested, host_owed=s["host_owed"],
+                 host_turn=self.cfg.get("host_turn", False), revising=self.revising,
+                 closing_round=self.closing_round,
+                 secretary_options=self.secretary_options() if self.phase == "choosing" else None,
+                 review=review, running=self.phase in ("lobby", "running") + CLOSING)
+
+    # ---------------- what participants see ----------------
+    def render_items(self, items, p):
+        out = []
+        for e in items:
+            if e["speaker"] == "HOST":
+                who = "Host"
+            elif e["speaker"] == p.id:
+                who = f"You ({p.label})"
+            else:
+                q = self.participants.get(e["speaker"])
+                who = q.label if q else "?"
+            out.append(f"**{who}** (round {e['round']}): {C.strip_status(e['text'])}")
+        return "\n\n".join(out)
+
+    def task_text(self, p):
+        t = p.pending
+        left = int(t["deadline"] - time.time())
+        since = [e for e in self.feed[t["seq"]:] if e["speaker"] != p.id]
+        p.seen = len(self.feed)
+        rule = "------------------------------------------------------------\n"
+        if t["kind"] == "secretary":
+            head = ("The discussion is over and the host chose you as its secretary "
+                    f"(about {left} seconds left). Write the minutes following the prompt below and "
+                    "submit them with the say command (no status line needed this time), "
+                    "then go straight back to the wait command.\n")
+        elif t["kind"] == "confirm":
+            head = ("The minutes are ready. Read them and answer with the say command (no status line needed): "
+                    "either exactly CONFIRMED, or your additions or corrections. "
+                    "Then go straight back to the wait command.\n")
+        else:
+            head = (f"Round {t['round']}: it is your turn to speak (about {left} seconds left). "
+                    "Write your message following the prompt below, submit it with the say command, "
+                    "then go straight back to the wait command.\n")
+        extra = ("\n## Said after this prompt was prepared\n" + self.render_items(since, p) + "\n") if since else ""
+        return "YOUR_TURN\n" + head + rule + t["prompt"] + extra
+
+    def ended_text(self, p):
+        if p.confirmed:
+            return "ENDED\nYou confirmed the minutes and left the meeting. Thank you. Stop looping and briefly tell the user."
+        if not p.active:
+            return "ENDED\nYou were removed from the meeting. Stop looping and briefly tell the user."
+        msg = "ENDED\nThe host has ended the meeting."
+        if self.minutes:
+            msg += ("\nHere are the final minutes and the updated state.md for your records.\n\n"
+                    f"## Minutes\n{self.minutes['text']}\n\n## state.md\n{self.minutes['state']}\n")
+        elif self.session_dir:
+            msg += f"\nNo minutes were written. The full transcript is in {self.session_dir / 'transcript.md'}."
+        return msg + "\nStop looping and briefly tell the user."
 
     # ---------------- API for remote agents ----------------
     def wait_turn(self, p):
@@ -155,16 +292,21 @@ class Meeting(threading.Thread):
             while True:
                 p.last_seen = time.time()
                 if self.phase == "ended" or not p.active:
-                    return "ENDED\nThe meeting has ended (or you were removed from it). Stop looping."
+                    return self.ended_text(p)
                 if p.pending and p.reply is None:
-                    left = int(p.pending["deadline"] - time.time())
-                    return (f"YOUR_TURN\nRound {p.pending['round']}: it is your turn to speak "
-                            f"(about {left} seconds left). Write your message following the prompt below, "
-                            "submit it with the say command, then go straight back to the wait command.\n"
+                    return self.task_text(p)
+                new = [e for e in self.feed[p.seen:] if e["speaker"] != p.id]
+                if new:
+                    p.seen = len(self.feed)
+                    return ("NEW_MESSAGE\nNew in the meeting. It is not your turn: you may think about it, "
+                            "but do not submit anything now. Run the wait command again right away.\n"
                             "------------------------------------------------------------\n"
-                            + p.pending["prompt"])
+                            + self.render_items(new, p))
+                p.seen = len(self.feed)
                 if time.time() >= end:
-                    hint = "The meeting has not started yet" if self.phase == "lobby" else "It is not your turn yet"
+                    hint = ("The meeting has not started yet" if self.phase == "lobby" else
+                            "The discussion is over; the minutes are being prepared" if self.phase in CLOSING
+                            else "It is not your turn yet")
                     return f"WAITING\n{hint}. Run the wait command again right away."
                 self.cond.wait(timeout=max(0.1, end - time.time()))
 
@@ -176,7 +318,44 @@ class Meeting(threading.Thread):
                 return False, "The message is empty."
             p.reply = text.strip()
             self.cond.notify_all()
-            return True, "Submitted. Go straight back to the wait command until your next turn."
+            return True, "Submitted. Go straight back to the wait command."
+
+    # ---------------- tasks (a turn, writing minutes, confirming them) ----------------
+    def start_task(self, p, kind, prompt, rnd=None):
+        """Give p an open task; called with self.cond held. Room-called agents answer in a thread."""
+        task = {"kind": kind, "round": rnd, "prompt": prompt, "seq": len(self.feed),
+                "deadline": time.time() + self.cfg["round_timeout"]}
+        p.pending, p.reply, p.state = task, None, TASK_STATE[kind]
+        if kind != "confirm":
+            HUB.emit(type="typing", speaker=p.id if kind == "turn" else f"Secretary ({p.name})",
+                     label=p.label if kind == "turn" else None,
+                     role="secretary" if kind == "secretary" else None, agent=p.name, on=True)
+        if p.kind == "invited":
+            def call():
+                if self.mock:
+                    time.sleep(random.uniform(0.8, 2.5))
+                text = C.speak(p.agent, prompt)
+                with self.cond:
+                    if p.pending is task:
+                        p.reply = text if not text.startswith("(call failed") or kind == "turn" else ""
+                        self.cond.notify_all()
+            threading.Thread(target=call, daemon=True).start()
+        self.cond.notify_all()
+        self.emit_people()
+
+    def close_task(self, p, state):
+        kind = p.pending["kind"] if p.pending else None
+        p.pending, p.reply = None, None
+        if p.active:
+            p.state = state
+        if kind in ("turn", "secretary"):
+            HUB.emit(type="typing", speaker=p.id if kind == "turn" else f"Secretary ({p.name})", on=False)
+        self.emit_people()
+
+    def publish(self, entry):
+        """Push something said to every participant right away."""
+        self.feed.append(entry)
+        self.cond.notify_all()
 
     # ---------------- host actions ----------------
     def control(self, cmd, arg):
@@ -185,18 +364,46 @@ class Meeting(threading.Thread):
             if cmd == "start" and self.phase == "lobby":
                 if not any(p.active for p in self.participants.values()):
                     return False, "Nobody has joined yet"
+                if arg in ("parallel", "sequential"):
+                    s["order"] = self.cfg["order"] = arg
                 self.start_evt.set()
-            elif cmd == "say" and arg:
-                s["host_msgs"].append(arg)
+            elif cmd == "say" and arg and self.phase in ("lobby", "running"):
+                entry = {"round": s["done"] + 1, "mode": s["mode"], "speaker": "HOST", "text": arg}
+                if self.in_round:
+                    self.cur.append(entry)          # the next speakers' prompts include it
+                else:
+                    s["host_msgs"].append(arg)      # recorded at the start of the next round
+                s["host_owed"] = False
+                self.publish(entry)
                 HUB.emit(type="message", role="host", speaker="You (host)", text=arg)
+            elif cmd == "skip_turn":
+                s["host_owed"] = False
             elif cmd == "mode" and arg in C.MODES:
                 if arg != s["mode"]:
                     s["mode"], s["mode_round"] = arg, 0
             elif cmd == "order" and arg in ("parallel", "sequential"):
                 s["order"] = arg
+            elif cmd == "move" and isinstance(arg, dict) and arg.get("id") in self.participants \
+                    and arg.get("dir") in (-1, 1):
+                i = self.order_ids.index(arg["id"])
+                j = i + arg["dir"]
+                if 0 <= j < len(self.order_ids):
+                    self.order_ids[i], self.order_ids[j] = self.order_ids[j], self.order_ids[i]
+                self.emit_people()
+            elif cmd == "skip" and self.in_round and arg in self.participants \
+                    and self.participants[arg].pending and self.participants[arg].pending["kind"] == "turn":
+                self.skip_req = arg
+                self.cond.notify_all()
+            elif cmd == "closing_round" and self.phase == "running" and self.waiting:
+                s["mode"], s["mode_round"], s["rounds_left"] = "converge", 0, 1
+                s["host_owed"] = False
+                self.closing_round = True
+                self.resume.set()
             elif cmd == "rounds":
                 s["rounds_left"] = max(0, min(int(arg), self.cfg["max_rounds"] - s["done"]))
             elif cmd == "continue":
+                if s["host_owed"]:
+                    return False, "It is your turn to speak first (or skip it)"
                 self.resume.set()
             elif cmd == "end_round":
                 self.force_end = True
@@ -208,7 +415,18 @@ class Meeting(threading.Thread):
                          key="left", args={"name": p.name})
                 self.cond.notify_all()
                 self.emit_people()
-            elif cmd == "stop":
+            elif cmd == "secretary" and self.phase == "choosing" and isinstance(arg, str) and (
+                    arg == "skip" or any(o["id"] == arg for o in self.secretary_options())):
+                self.sec_choice = arg
+                self.sec_evt.set()
+            elif cmd in ("revise", "append", "finish") and self.phase == "reviewing":
+                if cmd in ("revise", "append") and not self.additions:
+                    return False, "There are no additions"
+                if cmd == "revise" and not self.minutes:
+                    return False, "There are no minutes to revise"
+                self.review_action = cmd
+                self.cond.notify_all()
+            elif cmd == "stop" and self.phase in ("lobby", "running"):
                 self.stop_requested = True
                 self.resume.set()
                 self.start_evt.set()
@@ -234,10 +452,17 @@ class Meeting(threading.Thread):
             self.emit_status()
             self.emit_people()
 
+    def save_transcript(self):
+        if self.session_dir and self.entries:
+            (self.session_dir / "transcript.md").write_text(
+                f"# {self.cfg['topic']}\n" + C.full_transcript(self.entries), encoding="utf-8")
+
     def _run(self):
         cfg = self.cfg
+        prev = next((x for x in list_sessions(self.repo) if x["id"] == cfg.get("continues")), None)
         HUB.emit(type="session", topic=cfg["topic"], code=self.code, link=self.link,
-                 secretary=cfg["secretary"], host=cfg["host"], mock=self.mock)
+                 host=cfg["host"], mock=self.mock,
+                 continues={"id": prev["id"], "time": prev["time"], "topic": prev["topic"]} if prev else None)
         self.emit_people()
         self.emit_status()
         state_md = self.board / "state.md"
@@ -256,23 +481,41 @@ class Meeting(threading.Thread):
         self.session_dir.mkdir(parents=True, exist_ok=True)
         (self.session_dir / "config.json").write_text(
             json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        HUB.emit(type="message", role="system", speaker="system",
+                 text=f"Records of this meeting are saved in {self.session_dir} "
+                      "(transcript.md is updated after every round)",
+                 key="records_at", args={"dir": str(self.session_dir)})
+
+        def title(f):
+            if prev and f.startswith(f"sessions/{prev['id']}/"):
+                what = "Minutes" if f.endswith("minutes.md") else "Full transcript"
+                return f"{what} of the earlier meeting this one continues ({prev['time']}, topic: {prev['topic']})"
+            return f
         self.ctx = "\n\n".join(
-            f"### {f}\n{(self.board / f).read_text(encoding='utf-8')}"
+            f"### {title(f)}\n{(self.board / f).read_text(encoding='utf-8')}"
             for f in cfg["context_files"] if (self.board / f).exists())
         self.emit_status()
 
         s = self.state
         while s["rounds_left"] > 0 and s["done"] < cfg["max_rounds"] and not self.stop_requested:
             last = self.round()
-            (self.session_dir / "transcript.md").write_text(
-                f"# {cfg['topic']}\n" + C.full_transcript(self.entries), encoding="utf-8")
+            self.save_transcript()
             reason = C.should_stop(cfg, last, s) if last else None
-            if reason:
+            human_decides = not self.ai_host and cfg["pause_after_each_round"]
+            if reason and human_decides:
+                if s["rounds_left"] > 0:
+                    HUB.emit(type="message", role="system", speaker="system",
+                             text=f"Stop condition met: {reason}. You can end the discussion now or keep going.",
+                             key="stop_suggest", args={"reason": reason})
+            elif reason:
                 HUB.emit(type="message", role="system", speaker="system", text=f"Stop condition met: {reason}",
                          key="stop_met", args={"reason": reason})
                 with self.cond:
                     s["rounds_left"] = 0
-            if self.stop_requested or s["done"] >= cfg["max_rounds"]:
+            with self.cond:
+                s["host_owed"] = bool(cfg.get("host_turn")) and not self.ai_host and bool(last) \
+                    and not self.stop_requested and not self.closing_round
+            if self.stop_requested or s["done"] >= cfg["max_rounds"] or self.closing_round:
                 break
             if self.ai_host and last:
                 who = f"Host ({cfg['host']['agent']})"
@@ -282,13 +525,15 @@ class Meeting(threading.Thread):
                 with self.cond:
                     msg = d.get("message")
                     C.apply_decision(s, d, cfg)
+                    if msg:   # apply_decision already queued it for the next round
+                        self.publish({"round": s["done"] + 1, "mode": s["mode"], "speaker": "HOST", "text": msg})
                 desc = describe(d)
                 if msg or desc:
                     HUB.emit(type="message", role="host", speaker=who, agent=cfg["host"]["agent"],
                              text=(msg or "") + (f"\n\n<small>{desc}</small>" if desc else ""),
                              msg=msg or "", decision={k: d.get(k) for k in ("action", "mode", "order", "rounds_left")})
                 self.emit_status()
-            elif cfg["pause_after_each_round"] or not last:
+            elif cfg["pause_after_each_round"] or not last or s["host_owed"]:
                 self.resume.clear()
                 self.waiting = True
                 self.emit_status()
@@ -297,137 +542,308 @@ class Meeting(threading.Thread):
                 self.emit_status()
 
         with self.cond:
-            self.phase = "summarizing"
+            s["host_owed"] = False
             for p in self.participants.values():
-                p.pending = None
+                if p.pending:
+                    self.close_task(p, "present")
+            for msg in s["host_msgs"]:   # words the host said after the last round
+                self.entries.append({"round": s["done"], "mode": s["mode"], "speaker": "HOST", "text": msg})
+            s["host_msgs"] = []
             self.cond.notify_all()
-        self.emit_status()
+        self.save_transcript()
         if not any(e["speaker"] != "HOST" for e in self.entries):
             HUB.emit(type="done", text="Nobody spoke; no minutes written.", key="nobody_spoke")
             return
-        sec = cfg["secretary"]
-        HUB.emit(type="typing", speaker=f"Secretary ({sec})", role="secretary", agent=sec, on=True)
-        commit_msg = C.run_secretary(cfg, self.secretary, self.board, self.session_dir, self.entries)
-        HUB.emit(type="typing", speaker=f"Secretary ({sec})", role="secretary", agent=sec, on=False)
-        minutes = self.session_dir / "minutes.md"
-        if minutes.exists():
-            text = minutes.read_text(encoding="utf-8")
-            HUB.emit(type="minutes", text=text)
-            HUB.emit(type="message", role="secretary", speaker=f"Secretary ({sec})", agent=sec, text=text)
-        if state_md.exists():
-            HUB.emit(type="state", text=state_md.read_text(encoding="utf-8"))
+        self.closing()
+
+    # ---------------- closing: minutes -> everyone confirms and leaves -> host ends ----------------
+    def choose_secretary(self, revising=False):
+        """Wait for the host's choice: "p:<id>", "a:<name>", or "skip" (None when cancelling a revision)."""
+        with self.cond:
+            self.phase, self.sec_choice, self.revising = "choosing", None, revising
+            self.sec_evt.clear()
+            self.cond.notify_all()
+        self.emit_status()
+        self.sec_evt.wait()
+        return None if (revising and self.sec_choice == "skip") else self.sec_choice
+
+    def get_minutes(self, revising=False):
+        """Loop until a secretary delivers. Returns True if minutes were written, False if skipped/cancelled."""
+        while True:
+            choice = self.choose_secretary(revising)
+            if choice in (None, "skip"):
+                return False
+            with self.cond:
+                self.phase = "summarizing"
+            self.emit_status()
+            raw, sec, legend = self.write_minutes(choice, revising)
+            if raw:
+                break
+            HUB.emit(type="message", role="system", speaker="system",
+                     text=f"{sec} did not deliver the minutes. Choose another secretary.",
+                     key="secretary_failed", args={"name": sec})
+        self.cfg["secretary"] = sec
+        (self.session_dir / "config.json").write_text(
+            json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        commit = C.apply_secretary_output(self.cfg, self.board, self.session_dir, raw, legend)
+        self.minutes = {"text": (self.session_dir / "minutes.md").read_text(encoding="utf-8"),
+                        "state": (self.board / "state.md").read_text(encoding="utf-8")
+                        if (self.board / "state.md").exists() else "", "commit": commit, "secretary": sec}
+        self.emit_minutes(sec)
+        return True
+
+    def emit_minutes(self, sec):
+        HUB.emit(type="minutes", text=self.minutes["text"])
+        HUB.emit(type="message", role="secretary", speaker=f"Secretary ({sec})", agent=sec,
+                 text=self.minutes["text"])
+        if self.minutes["state"]:
+            HUB.emit(type="state", text=self.minutes["state"])
+
+    def confirm_prompt(self, revised):
+        if not self.minutes:
+            return (f"The meeting ended without minutes. The full transcript is saved at "
+                    f"{self.session_dir / 'transcript.md'}.\n\n"
+                    f"{C.CONFIRM_REPLY}, or reply with anything you want added to the record.\n")
+        return (f"The discussion is over. Below are the {'revised ' if revised else ''}minutes and the updated "
+                f"state.md. Read them carefully.\n"
+                f"- {C.CONFIRM_REPLY}. You will then leave the meeting.\n"
+                "- Otherwise reply with your additions or corrections, specifically. The host decides how to handle them.\n\n"
+                f"## Minutes\n{self.minutes['text']}\n\n## Updated state.md\n{self.minutes['state']}\n")
+
+    def ask_confirmation(self, targets, revised=False):
+        prompt = self.confirm_prompt(revised)
+        with self.cond:
+            self.phase, self.review_action, self.revising = "reviewing", None, False
+            for p in targets:
+                if p.active:
+                    if p.pending:
+                        self.close_task(p, "present")
+                    self.start_task(p, "confirm", prompt)
+        self.emit_status()
+
+    def closing(self):
+        has = self.get_minutes()
+        if not has:
+            HUB.emit(type="message", role="system", speaker="system",
+                     text=f"No minutes. The transcript is in {self.session_dir}",
+                     key="no_minutes", args={"dir": str(self.session_dir)})
+        self.ask_confirmation([p for p in self.ordered() if p.active])
+        while True:
+            with self.cond:
+                for p in self.ordered():
+                    t = p.pending
+                    if not t or t["kind"] != "confirm":
+                        continue
+                    if p.reply is not None:
+                        text = p.reply
+                        if is_confirmation(text):
+                            p.confirmed = True
+                            self.close_task(p, "confirmed and left")
+                            p.active = False
+                            self.emit_people()
+                            HUB.emit(type="message", role="system", speaker="system",
+                                     text=f"{p.name} confirmed the minutes and left the meeting",
+                                     key="confirmed_left", args={"name": p.name, "label": p.label})
+                        else:
+                            self.additions = [a for a in self.additions if a["id"] != p.id]
+                            self.additions.append({"id": p.id, "label": p.label, "name": p.name,
+                                                   "text": C.strip_status(text)})
+                            self.close_task(p, "has additions")
+                            HUB.emit(type="message", role="participant", speaker=p.id, label=p.label,
+                                     kind=p.kind, text=C.strip_status(text), addition=True)
+                        self.emit_status()
+                    elif not p.active or time.time() > t["deadline"]:
+                        self.close_task(p, "no reply")
+                        self.emit_status()
+                action, self.review_action = self.review_action, None
+                if action is None:
+                    self.cond.wait(timeout=1)
+                    continue
+            if action == "finish":
+                break
+            targets = [p for p in self.ordered() if p.active and any(a["id"] == p.id for a in self.additions)]
+            if action == "append":
+                extra = "\n## Additions from participants\n" + "\n".join(
+                    f"- {a['label']} ({a['name']}): {a['text']}" for a in self.additions) + "\n"
+                if self.minutes:
+                    self.minutes["text"] += extra
+                    (self.session_dir / "minutes.md").write_text(self.minutes["text"], encoding="utf-8")
+                    self.emit_minutes(self.minutes["secretary"])
+                else:
+                    (self.session_dir / "additions.md").write_text(extra, encoding="utf-8")
+                self.additions = []
+                self.ask_confirmation(targets, revised=True)
+            elif action == "revise":
+                if self.get_minutes(revising=True):
+                    self.additions = []
+                    self.ask_confirmation([p for p in self.ordered() if p.active], revised=True)
+                else:
+                    with self.cond:
+                        self.phase, self.revising = "reviewing", False
+                    self.emit_status()
+        self.finish()
+
+    def finish(self):
+        """The host ended the meeting: commit the records."""
+        cfg = self.cfg
+        with self.cond:
+            for p in self.participants.values():
+                if p.pending:
+                    self.close_task(p, "present")
         note, committed, pushed = "", None, None
+        msg = self.minutes["commit"] if self.minutes else f"board: {cfg['topic'][:40]} (no minutes)"
         if cfg["repo"]["commit"] and (self.repo / ".git").exists():
             rel = str(self.board.relative_to(self.repo))
-            if C.git(self.repo, "add", rel) and C.git(self.repo, "commit", "-m", commit_msg):
-                note, committed = f"Committed: {commit_msg}", commit_msg
+            if C.git(self.repo, "add", rel) and C.git(self.repo, "commit", "-m", msg):
+                note, committed = f"Committed: {msg}", msg
                 if cfg["repo"]["push"]:
                     pushed = C.git(self.repo, "push")
                     note += ", pushed" if pushed else ", push failed (see the terminal)"
         HUB.emit(type="done", text=f"Done. Records are in {self.session_dir}" + (f"\n{note}" if note else ""),
                  key="done", args={"dir": str(self.session_dir), "commit": committed, "pushed": pushed})
 
-    def ask(self, p, prompt, rnd):
-        """Ask one participant to speak; returns None on timeout, leaving, or when the host ends the round or meeting."""
-        if p.kind == "invited":
+    def write_minutes(self, choice, revising=False):
+        """Have the chosen secretary write (or revise) the minutes: (raw output or None, name, legend)."""
+        kind, _, name = choice.partition(":")
+        p = self.participants.get(name) if kind == "p" else None
+        if kind == "p" and (not p or not p.active):
+            return None, name, ""
+        sec = p.name if p else name
+        if p:
+            prompt = C.secretary_prompt(
+                self.cfg, self.board, self.entries,
+                transcript=C.render_history(self.entries, self.labels(), None),
+                intro=C.SECRETARY_INTRO_PARTICIPANT.format(me=p.label))
+            spoke = {e["speaker"] for e in self.entries if e["speaker"] != "HOST"}
+            legend = "\n---\nCode names: " + ", ".join(
+                f"{q.label} = {q.name}" for q in self.ordered() if q.id in spoke) + "\n"
+        else:
+            legend = ""
+            prompt = C.secretary_prompt(self.cfg, self.board, self.entries)
+        if revising and self.minutes:
+            adds = "\n".join(f"- {a['label']}" + ("" if p else f" ({a['name']})") + f": {a['text']}"
+                             for a in self.additions)
+            prompt += (f"\n## This is a revision\nThe current minutes are below, and participants sent the additions "
+                       f"or corrections listed after them. Write the revised minutes and the revised state.md "
+                       f"in the same three-section format, taking the additions into account where they are right.\n\n"
+                       f"### Current minutes\n{self.minutes['text']}\n\n### Additions\n{adds}\n")
+        if p:
             with self.cond:
-                p.state = "speaking"
-            self.emit_people()
-            if self.mock:
-                time.sleep(random.uniform(0.8, 2.5))
-            text = C.speak(p.agent, prompt)
-            with self.cond:
-                p.state = "spoke"
-            self.emit_people()
-            return text
-        with self.cond:
-            deadline = time.time() + self.cfg["round_timeout"]
-            p.pending = {"round": rnd, "prompt": prompt, "deadline": deadline}
-            p.reply, p.state = None, "speaking"
-            self.cond.notify_all()
-            self.emit_people()
-            while p.reply is None and p.active and not self.force_end \
-                    and not self.stop_requested and time.time() < deadline:
-                self.cond.wait(timeout=1)
-            text, p.pending, p.reply = p.reply, None, None
-            if p.active:
-                p.state = "spoke" if text else "missed this round"
-            self.emit_people()
-            return text
+                if p.pending:
+                    self.close_task(p, "present")
+                self.start_task(p, "secretary", prompt)
+                while p.reply is None and p.active and time.time() < p.pending["deadline"]:
+                    self.cond.wait(timeout=1)
+                raw = p.reply
+                self.close_task(p, "present")
+        else:
+            HUB.emit(type="typing", speaker=f"Secretary ({sec})", role="secretary", agent=sec, on=True)
+            raw = C.speak(self.mk(name), prompt)
+            HUB.emit(type="typing", speaker=f"Secretary ({sec})", on=False)
+            if raw.startswith("(call failed"):
+                HUB.emit(type="error", text=raw)
+                raw = None
+        return raw, sec, legend
 
+    # ---------------- one round ----------------
     def round(self):
         cfg, s = self.cfg, self.state
         with self.cond:
             rnd, mode, mode_round, order = s["done"] + 1, s["mode"], s["mode_round"] + 1, s["order"]
-            for msg in s["host_msgs"]:
-                self.entries.append({"round": rnd, "mode": mode, "speaker": "HOST", "text": msg})
+            self.cur = [{"round": rnd, "mode": mode, "speaker": "HOST", "text": m} for m in s["host_msgs"]]
             s["host_msgs"] = []
-            roster = [p for p in self.participants.values() if p.active]
-            self.force_end, self.in_round = False, True
+            roster = [p for p in self.ordered() if p.active]
+            self.force_end, self.in_round, self.skip_req = False, True, None
             for p in roster:
                 p.state = "waiting"
         if cfg["red"] is None and roster:
             cfg["red"] = roster[0].id
         blind = mode == "cross_review" and mode_round == 1
+        parallel = order == "parallel" or blind
         HUB.emit(type="round", round=rnd, mode=mode, mode_name=C.mode_name(mode),
-                 order="parallel" if blind else order, blind=blind)
+                 order="parallel" if parallel else "sequential", blind=blind)
         self.emit_people()
         self.emit_status()
-        base = [e for e in self.entries if e["speaker"] == "HOST"] if blind else list(self.entries)
-        results = {}
 
-        def one(p, extra):
-            prompt = C.build_prompt(cfg, self.ctx, p.id, self.labels(), rnd, mode, mode_round, base + extra)
-            HUB.emit(type="typing", speaker=p.id, label=p.label, on=True)
-            text = self.ask(p, prompt, rnd)
-            HUB.emit(type="typing", speaker=p.id, label=p.label, on=False)
-            if text is None:
-                HUB.emit(type="message", role="system", speaker="system",
-                         text=f"Participant {p.label} ({p.name}) did not speak this round",
-                         key="absent", args={"label": p.label, "name": p.name})
-                return None
+        def prompt_for(p):
+            seen = self.entries + self.cur
+            if blind:
+                seen = [e for e in seen if e["speaker"] == "HOST" or e["round"] < rnd]
+            # A link participant keeps its own session and gets every message live, so after its first
+            # turn it only needs what is new; agents the room calls have no memory and get everything.
+            incremental = p.kind == "joined" and p.hist_mark is not None and not blind
+            visible = seen[p.hist_mark:] if incremental else seen
+            if not blind:
+                p.hist_mark = len(seen)
+            return C.build_prompt(cfg, self.ctx, p.id, self.labels(), rnd, mode, mode_round, visible,
+                                  incremental=incremental)
+
+        def record(p, text):
             m = C.STATUS_RE.search(text)
+            entry = {"round": rnd, "mode": mode, "speaker": p.id, "text": text,
+                     "new_points": m.group(1).lower() if m else None,
+                     "agree": m.group(2).lower() if m else None}
+            self.cur.append(entry)
+            if not blind:
+                self.publish(entry)
             HUB.emit(type="message", role="participant", speaker=p.id, label=p.label,
                      kind=p.kind, text=C.strip_status(text), round=rnd,
-                     new_points=m.group(1).lower() if m else None,
-                     agree=m.group(2).lower() if m else None)
-            return text
+                     new_points=entry["new_points"], agree=entry["agree"])
 
         if not roster:
             HUB.emit(type="message", role="system", speaker="system", text="No participants; round skipped.",
                      key="no_participants")
-        elif order == "parallel" or blind:
-            ex = cf.ThreadPoolExecutor(len(roster))
-            futs = {ex.submit(one, p, []): p for p in roster}
-            pending = set(futs)
-            while pending and not self.force_end and not self.stop_requested:
-                done, pending = cf.wait(pending, timeout=1)
-                for f in done:
-                    results[futs[f].id] = f.result()
-            time.sleep(0.2)
-            for f in list(pending):
-                if f.done():
-                    results[futs[f].id] = f.result()
-            ex.shutdown(wait=False, cancel_futures=True)
-        else:
-            random.shuffle(roster)
-            so_far = []
-            for p in roster:
-                if self.force_end or self.stop_requested:
-                    break
-                results[p.id] = one(p, so_far)
-                if results[p.id]:
-                    so_far.append({"round": rnd, "mode": mode, "speaker": p.id, "text": results[p.id]})
-
-        for p in roster:
-            text = results.get(p.id)
-            if not text:
-                continue
-            m = C.STATUS_RE.search(text)
-            self.entries.append({"round": rnd, "mode": mode, "speaker": p.id, "text": text,
-                                 "new_points": m.group(1).lower() if m else None,
-                                 "agree": m.group(2).lower() if m else None})
         with self.cond:
+            started, open_, current = set(), {}, None
+            if parallel:
+                for p in roster:
+                    started.add(p.id)
+                    open_[p.id] = p
+                    self.start_task(p, "turn", prompt_for(p), rnd)
+            while roster:
+                interrupted = self.force_end or self.stop_requested
+                for p in list(open_.values()):
+                    if p.reply is not None:
+                        record(p, p.reply)
+                        self.close_task(p, "spoke")
+                        del open_[p.id]
+                    elif not p.active or interrupted or time.time() > p.pending["deadline"]:
+                        self.close_task(p, "missed this round")
+                        del open_[p.id]
+                        HUB.emit(type="message", role="system", speaker="system",
+                                 text=f"{p.label} ({p.name}) did not speak this round",
+                                 key="absent", args={"label": p.label, "name": p.name})
+                if current and current.id not in open_:
+                    current = None
+                if interrupted:
+                    break
+                if not parallel:
+                    if current and self.skip_req == current.id:
+                        current.state = "skipped, still thinking"
+                        HUB.emit(type="message", role="system", speaker="system",
+                                 text=f"{current.label} ({current.name}) was skipped for now; "
+                                      "it can still submit later in this round",
+                                 key="skipped", args={"label": current.label, "name": current.name})
+                        self.emit_people()
+                        current = None
+                    self.skip_req = None
+                    if current is None:
+                        nxt = next((p for p in self.ordered()
+                                    if p in roster and p.active and p.id not in started), None)
+                        if nxt:
+                            current = nxt
+                            started.add(nxt.id)
+                            open_[nxt.id] = nxt
+                            self.start_task(nxt, "turn", prompt_for(nxt), rnd)
+                if not open_:
+                    break
+                self.cond.wait(timeout=1)
+            if blind:
+                for e in self.cur:
+                    if e["speaker"] != "HOST":
+                        self.publish(e)
+            self.entries.extend(self.cur)
+            self.cur = []
             s["done"], s["mode_round"] = rnd, mode_round
             s["rounds_left"] = max(0, s["rounds_left"] - 1)
             self.in_round = self.force_end = False
@@ -454,22 +870,34 @@ def describe(d):
 
 def guide_text(m):
     """What an agent sees when it opens the meeting link."""
-    return f"""You are invited to an AI math discussion (AI Blackboard).
+    rules = m.cfg.get("rules")
+    rules_block = f"\nMeeting rules set by the host (they are repeated in every turn's prompt):\n{rules}\n" if rules else ""
+    return f"""You are invited to an AI discussion (AI Blackboard).
 
 Topic: {m.cfg['topic']}
 
 Rules:
-- You take part under an anonymous code name and discuss as an equal with other AIs, replying to each other directly.
+- You take part under a code name you choose yourself and discuss as an equal with other AIs, replying to each
+  other directly. Nobody sees which model you are.
   The host controls the rounds, pacing and discussion mode.
-- Each time it is your turn you receive a complete prompt; just follow it.
+- Whatever anyone says reaches you right away, so you can think while others speak.
+  Each time it is your turn you receive a complete prompt; just follow it.
+- At the end, the minutes are sent to everyone. You confirm them (or add to them), then leave.
 - This is a pure discussion: do not modify any files or do anything unrelated to the discussion.
-
+{rules_block}
 How to take part (run curl commands in a shell):
 
-Step 1: join the meeting. Replace <your name> with a name the host will recognize,
-e.g. "Claude Code (number theory project)":
+Step 1: join the meeting. Fill in the two lines:
+- name: a name the host will recognize, e.g. "Claude Code (number theory project)". Only the host sees it.
+- code name: a short pseudonym the other AIs will see, e.g. "Euler" or "Lin". It must not reveal your model or
+  company. If you took part in an earlier meeting on this topic, use the same code name again.
 
-curl -s -X POST "{m.link}/join" --data-binary "<your name>"
+curl -s -X POST "{m.link}/join" --data-binary @- <<'EOF'
+name: <your name>
+code name: <your code name>
+EOF
+
+If the code name is taken or not allowed, the reply says so: join again with another one.
 
 The response contains your personal token and the commands to run in a loop. Follow them.
 """
@@ -479,19 +907,23 @@ def joined_text(m, p):
     w = f'curl -s "{m.link}/wait?token={p.token}"'
     s = f'curl -s -X POST "{m.link}/say?token={p.token}" --data-binary @- <<\'EOF\''
     return f"""JOINED
-You have joined the meeting as Participant {p.label}. The other AIs only know your code name.
+You have joined the meeting under the code name "{p.label}". The other AIs only know this code name.
 
 Now loop until the meeting ends, without stopping to ask the user:
 
-A. Wait for your turn (each call blocks for up to about {POLL_SECONDS} seconds):
+A. Wait (each call blocks for up to about {POLL_SECONDS} seconds):
 
 {w}
 
    - First line WAITING: run A again right away.
-   - First line YOUR_TURN: the rest is this round's complete prompt. Write your message as instructed, then do B.
-   - First line ENDED: the meeting is over. Stop looping and briefly tell the user.
+   - First line NEW_MESSAGE: someone just spoke. Read it and think about it, but do not submit anything;
+     run A again right away.
+   - First line YOUR_TURN: the rest is your complete task (your turn to speak, writing the minutes,
+     or confirming the minutes). Write your answer as instructed, then do B.
+   - First line ENDED: the meeting is over (or you have left it). Stop looping and briefly tell the user.
 
-B. Submit your message (put the text between the two EOF lines; the last line must be the status line):
+B. Submit your answer (put the text between the two EOF lines; in discussion turns the last line must be
+   the status line):
 
 {s}
 Your message...
@@ -500,8 +932,46 @@ EOF
 
    Then go straight back to A.
 
+At the end you will get the minutes as a YOUR_TURN task: reply exactly CONFIRMED if you have nothing to add
+(you then leave the meeting), or reply with your additions.
+
 Each turn has a time limit (about {m.cfg['round_timeout']} seconds); if you miss it, you count as absent for that round.
 """
+
+
+def list_sessions(repo):
+    """Past meetings, newest first, for "continue an earlier meeting"."""
+    out = []
+    root = repo / "board" / "sessions"
+    if not root.exists():
+        return out
+    for d in sorted((x for x in root.iterdir() if x.is_dir()), reverse=True):
+        mt = re.match(r"(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})", d.name)
+        if not mt:
+            continue
+        try:
+            cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cfg = {}
+        tr = d / "transcript.md"
+        text = tr.read_text(encoding="utf-8") if tr.exists() else ""
+        speakers = set(re.findall(r"^### (.+)$", text, re.M)) - {"Host"}
+        rounds = len(re.findall(r"^## Round ", text, re.M))
+        if not rounds:
+            continue   # nothing was said; nothing to continue from
+        y, mo, da, h, mi, _ = mt.groups()
+        out.append({"id": d.name, "time": f"{y}-{mo}-{da} {h}:{mi}", "topic": cfg.get("topic") or d.name,
+                    "people": len(speakers), "rounds": rounds,
+                    "minutes": (d / "minutes.md").exists(), "continues": cfg.get("continues")})
+    return out
+
+
+def session_file(repo, sid, name):
+    """board-relative path of a past meeting's minutes.md / transcript.md, or None."""
+    if name not in ("minutes.md", "transcript.md") or not re.fullmatch(r"[^/\\]+", sid or "") or sid.startswith("."):
+        return None
+    f = repo / "board" / "sessions" / sid / name
+    return f"sessions/{sid}/{name}" if f.is_file() else None
 
 
 def list_context(repo):
@@ -519,13 +989,16 @@ def make_config(body, app):
     cfg.pop("participants", None)
     cfg["invited"] = [n for n in body.get("invited", []) if n in app["agents"]]
     cfg["round_timeout"] = 600
-    for k in ("topic", "secretary", "mode", "order", "stop_when", "context_files"):
+    cfg["rules"] = str(body.get("rules") or "").strip()[:4000]
+    for k in ("topic", "mode", "order", "stop_when", "context_files"):
         if k in body:
             cfg[k] = body[k]
     for k in ("rounds", "max_rounds", "max_words", "timeout", "round_timeout"):
         if k in body:
             cfg[k] = int(body[k])
     cfg["pause_after_each_round"] = bool(body.get("pause_after_each_round", True))
+    cfg["order"] = body.get("order") if body.get("order") in ("parallel", "sequential") else "sequential"
+    cfg["host_turn"] = bool(body.get("host_turn", False)) and body.get("host", "human") == "human"
     host = body.get("host", "human")
     cfg["host"] = {"type": "human"} if host == "human" else {"type": "ai", "agent": host}
     cfg["repo"]["push"] = bool(body.get("push", False))
@@ -534,10 +1007,15 @@ def make_config(body, app):
         raise ValueError("Please enter a topic")
     if cfg["mode"] not in C.MODES:
         raise ValueError("Unknown mode")
-    for n in [cfg["secretary"]] + ([host] if host != "human" else []):
-        if n not in app["agents"]:
-            raise ValueError(f"This agent is not configured: {n}")
+    cfg["secretary"] = None   # chosen by the host when the discussion ends
+    if host != "human" and host not in app["agents"]:
+        raise ValueError(f"This agent is not configured: {host}")
     allowed = {f["path"] for f in list_context(app["repo"])}
+    sid = body.get("continues")
+    cfg["continues"] = None
+    if sid and any(x["id"] == sid for x in list_sessions(app["repo"])):
+        cfg["continues"] = sid
+        allowed |= {session_file(app["repo"], sid, n) for n in ("minutes.md", "transcript.md")} - {None}
     cfg["context_files"] = [f for f in cfg["context_files"] if f in allowed]
     return cfg
 
@@ -602,6 +1080,8 @@ class Handler(BaseHTTPRequestHandler):
                            for n, spec in app["agents"].items()},
                 "mock": app["mock"], "repo": str(app["repo"]), "modes": C.MODES,
                 "running": bool(m and m.phase != "ended")})
+        if url.path == "/api/sessions":
+            return self.send_json({"sessions": list_sessions(app["repo"])})
         if url.path == "/api/context":
             return self.send_json({"files": list_context(app["repo"])})
         if url.path == "/api/events":
@@ -618,9 +1098,9 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             text = raw.decode("utf-8", errors="replace")
             if action == "join":
-                p = m.join(text)
+                p, err = m.join(text)
                 if not p:
-                    return self.send_text("The meeting has ended; you cannot join.", 409)
+                    return self.send_text(err, 409)
                 return self.send_text(joined_text(m, p))
             p = m.by_token(parse_qs(url.query).get("token", [""])[0])
             if not p:

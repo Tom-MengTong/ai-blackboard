@@ -64,7 +64,7 @@ DEFAULTS = {
     "rounds": 3,
     "max_rounds": 8,
     "order": "parallel",
-    "max_words": 400,
+    "max_words": 1000,
     "stop_when": ["consensus", "no_new_points"],
     "pause_after_each_round": True,
     "red": None,
@@ -112,6 +112,8 @@ class Agent:
 
 def mock_reply(name, prompt):
     """Fake answers for testing the flow without calling real models."""
+    if CONFIRM_REPLY in prompt:
+        return "CONFIRMED"
     if "=====MINUTES=====" in prompt:
         return ("=====MINUTES=====\n# Minutes (mock)\n- Consensus: ...\n- Disagreements: ...\n"
                 "=====STATE=====\n# State of results (mock)\n## Results\n- Lemma A: cross-reviewed\n"
@@ -151,7 +153,9 @@ def round_task(mode, mode_round, me, red):
         return ("Review the proof in the background material step by step: list the steps you think are wrong "
                 "and why, and respond to the issues other participants raised (agree or rebut, with reasons).")
     if mode == "converge":
-        return "State your final position, the key reasons, your confidence (0-100%), and what remains unresolved."
+        return ("This is the closing round. State your final position, the key reasons and your confidence (0-100%). "
+                "Separate what is genuinely new from restatements of points already made. "
+                "Then list what remains unresolved and exactly what is still missing to settle it.")
     raise ValueError(f"unknown mode {mode}")
 
 
@@ -168,14 +172,28 @@ def render_history(entries, label_of, me):
         if e["speaker"] == "HOST":
             out.append(f"**Host**: {e['text']}")
         elif e["speaker"] == me:
-            out.append(f"**You (Participant {label_of[me]})**: {strip_status(e['text'])}")
+            out.append(f"**You ({label_of[me]})**: {strip_status(e['text'])}")
         else:
-            out.append(f"**Participant {label_of[e['speaker']]}**: {strip_status(e['text'])}")
+            out.append(f"**{label_of[e['speaker']]}**: {strip_status(e['text'])}")
     return "\n\n".join(out) if out else "(nothing yet)"
 
 
-def build_prompt(cfg, ctx, me, label_of, rnd, mode, mode_round, visible):
-    return f"""You are a participant in a math discussion, code name "Participant {label_of[me]}". The other participants are also AIs, and everyone is anonymous.
+def host_rules(cfg):
+    """Meeting rules the host wrote when creating the meeting, as a prompt section (or nothing)."""
+    rules = (cfg.get("rules") or "").strip()
+    return f"## Meeting rules (set by the host; follow them)\n{rules}\n\n" if rules else ""
+
+
+def build_prompt(cfg, ctx, me, label_of, rnd, mode, mode_round, visible, incremental=False):
+    others = ", ".join(v for k, v in label_of.items() if k != me) or "(none yet)"
+    if incremental:
+        history = ("## New since your last turn\n(You have already received everything said before this. "
+                   "Do not restate points or gaps already raised: push them forward or show exactly where they fail.)\n"
+                   + render_history(visible, label_of, me))
+    else:
+        history = "## Discussion so far\n" + render_history(visible, label_of, me)
+    return f"""You are a participant in an AI discussion, code name "{label_of[me]}". The other participants are also AIs, and everyone is anonymous.
+Code names in this meeting: you are {label_of[me]}; the others are {others}. Code names in earlier minutes or background material may belong to an earlier meeting.
 This is a pure discussion: do not modify any files or perform any write actions. Output only your message.
 
 ## Topic
@@ -190,19 +208,26 @@ This is a pure discussion: do not modify any files or perform any write actions.
 ## Your task in this round (round {rnd})
 {round_task(mode, mode_round, me, cfg['red'])}
 
-## Rules
+{host_rules(cfg)}## Rules
 - Write in the same language as the topic.
 - At most {cfg['max_words']} words. Get straight to the point, no pleasantries.
-- Be mathematically specific: cite steps, give formulas or counterexamples.
+- Be specific: name the exact claim or step you mean; give examples, formulas or counterexamples where they apply.
 - The last line must be exactly: @@ new_points=yes|no agree=yes|no
   (new_points: did you raise a new substantive point this round; agree: do you agree with the current main conclusion)
 
-## Discussion so far
-{render_history(visible, label_of, me)}
+{history}
 """
 
 
-SECRETARY_PROMPT = """You are the secretary of this math discussion. You did not take part in it. The transcript below uses the real model names.
+CONFIRM_REPLY = "Reply with exactly CONFIRMED if you have nothing to add"
+
+SECRETARY_INTRO = ("You are the secretary of this discussion. You did not take part in it. "
+                   "The transcript below uses the real model names.")
+SECRETARY_INTRO_PARTICIPANT = (
+    "The discussion is over and you have been chosen as its secretary. You took part in it as {me}. "
+    "Be fair to every side, your own earlier messages included. Participants appear under their code names.")
+
+SECRETARY_PROMPT = """{intro}
 Write in the same language as the topic.
 
 ## Topic
@@ -219,17 +244,18 @@ Output exactly the three sections below, keeping the marker lines as they are:
 Minutes: topic, each side's main points (say who), consensus reached, remaining disagreements, newly found gaps or counterexamples, next steps.
 =====STATE=====
 The complete updated state.md, including:
-- a list of results, each marked with a status: conjecture / sketch / disputed / numerically checked / cross-reviewed / refuted / verified in Lean
-  ("verified in Lean" may only be kept where it already exists; the discussion cannot add it)
+- a list of results or conclusions, each marked with a status that fits the topic
+  (for mathematics: conjecture / sketch / disputed / numerically checked / cross-reviewed / refuted / verified in Lean;
+  "verified in Lean" may only be kept where it already exists, the discussion cannot add it)
 - open problems
-- methods that failed, and why
-- a "## To formalize" section: results agreed on in this discussion that are worth sending to Lean
+- approaches that failed, and why
+- for mathematics, a "## To formalize" section: results agreed on in this discussion that are worth sending to Lean
 When in doubt, rate confidence lower rather than higher.
 =====COMMIT=====
 A one-line git commit message.
 """
 
-AI_HOST_PROMPT = """You are the host of this math discussion. You do not take part; you only decide how to run the next round.
+AI_HOST_PROMPT = """You are the host of this discussion. You do not take part; you only decide how to run the next round.
 
 ## Topic
 {topic}
@@ -398,21 +424,31 @@ def git(repo, *args):
     return r.returncode == 0
 
 
-def run_secretary(cfg, agent, board, session_dir, entries):
+def secretary_prompt(cfg, board, entries, transcript=None, intro=None):
     state_path = board / "state.md"
     old_state = state_path.read_text(encoding="utf-8") if state_path.exists() else "(none yet)"
-    print(f"\n[secretary {agent.name} is writing the minutes...]", flush=True)
-    raw = speak(agent, SECRETARY_PROMPT.format(
-        topic=cfg["topic"], state=old_state, transcript=full_transcript(entries)))
+    return SECRETARY_PROMPT.format(intro=intro or SECRETARY_INTRO, topic=cfg["topic"], state=old_state,
+                                   transcript=transcript or full_transcript(entries))
+
+
+def apply_secretary_output(cfg, board, session_dir, raw, legend=""):
+    """Write minutes.md (and state.md if the format is right); returns the commit message."""
     m = re.search(r"=====MINUTES=====(.*?)=====STATE=====(.*?)=====COMMIT=====(.*)", raw, re.S)
     if not m:
         print("[secretary output was not in the expected format: saved as minutes.md, state.md unchanged]")
-        (session_dir / "minutes.md").write_text(raw, encoding="utf-8")
+        (session_dir / "minutes.md").write_text(raw + legend, encoding="utf-8")
         return f"board: {cfg['topic'][:40]} (minutes in unexpected format)"
-    (session_dir / "minutes.md").write_text(m.group(1).strip() + "\n", encoding="utf-8")
-    state_path.write_text(m.group(2).strip() + "\n", encoding="utf-8")
+    (session_dir / "minutes.md").write_text(m.group(1).strip() + "\n" + legend, encoding="utf-8")
+    (board / "state.md").write_text(m.group(2).strip() + "\n", encoding="utf-8")
     print(m.group(1).strip())
-    return m.group(3).strip().splitlines()[0] if m.group(3).strip() else "board: update"
+    commit = m.group(3).strip()
+    return commit.splitlines()[0] if commit else "board: update"
+
+
+def run_secretary(cfg, agent, board, session_dir, entries):
+    print(f"\n[secretary {agent.name} is writing the minutes...]", flush=True)
+    raw = speak(agent, secretary_prompt(cfg, board, entries))
+    return apply_secretary_output(cfg, board, session_dir, raw)
 
 
 def load_config(path, args):
@@ -481,7 +517,7 @@ def main():
         f"### {f}\n{(board / f).read_text(encoding='utf-8')}"
         for f in cfg["context_files"] if (board / f).exists())
 
-    labels = list(LABELS[:len(cfg["participants"])])
+    labels = [f"Participant {x}" for x in LABELS[:len(cfg["participants"])]]
     random.shuffle(labels)
     label_of = dict(zip(cfg["participants"], labels))
 
