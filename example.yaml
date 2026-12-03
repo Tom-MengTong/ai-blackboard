@@ -1,0 +1,41 @@
+# Config for one discussion (command-line version). Most options can be overridden on the command line.
+topic: "Does step 3 of Lemma B hold? If not, can it be fixed?"
+
+# Background material participants read every round (relative to the board/ folder)
+context_files: [state.md]
+
+participants: [claude, gpt, gemini]
+
+# Host: a human, or any agent (which does not take part in the discussion)
+host:
+  type: human          # human / ai
+  # agent: gpt         # required when type is ai
+
+# Secretary: any agent, in its own session, not a participant
+secretary: claude
+
+mode: cross_review     # brainstorm / cross_review / red_blue / step_review / converge
+rounds: 3              # planned rounds
+max_rounds: 8          # upper limit when the host adds rounds
+order: parallel        # parallel (all at once) / sequential (one at a time, random order)
+max_words: 400
+stop_when: [consensus, no_new_points]
+pause_after_each_round: true   # with a human host, pause after every round
+# red: claude          # red side in red_blue mode; defaults to the first participant
+
+repo:
+  path: .              # repo directory
+  board_dir: board     # blackboard folder
+  commit: true         # git commit after the secretary is done
+  push: false          # also git push
+
+timeout: 900           # timeout per call (seconds)
+
+# How to call each command-line tool. Defaults below are used if omitted.
+# {prompt} is replaced by the prompt; without {prompt}, the prompt goes to stdin.
+# {outfile} is replaced by a temporary file path, and the answer is read from that file.
+# agents:
+#   claude: {cmd: [claude, -p]}
+#   gpt:    {cmd: [codex, exec, --skip-git-repo-check, --output-last-message, "{outfile}", "{prompt}"]}
+#   gemini: {cmd: [gemini, -p, "{prompt}"]}
+#   claude2: {cmd: [claude, -p, --model, sonnet]}   # the same vendor can have several seats

@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Blackboard</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<style>
+:root{
+  --bg:#f6f5f2; --panel:#ffffff; --ink:#1d1d1b; --muted:#6b6a66; --line:#e4e2dc;
+  --accent:#3b5bdb; --accent-ink:#fff; --you:#e7ecff; --sys:#8a877f;
+  --ok:#2f9e44; --warn:#e8590c; --bad:#c92a2a; --chip:#f1efe9;
+  --a1:#d9480f; --a2:#2b8a3e; --a3:#1971c2; --a4:#9c36b5; --a5:#c2255c; --a6:#5f3dc4; --a7:#0b7285; --a8:#a61e4d;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#16171a; --panel:#1f2024; --ink:#ecebe7; --muted:#9a9993; --line:#2e3036;
+    --accent:#748ffc; --accent-ink:#0d0f14; --you:#262c45; --sys:#8f8c85; --chip:#2a2c31;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#16171a; --panel:#1f2024; --ink:#ecebe7; --muted:#9a9993; --line:#2e3036;
+  --accent:#748ffc; --accent-ink:#0d0f14; --you:#262c45; --sys:#8f8c85; --chip:#2a2c31;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Helvetica Neue","PingFang SC",sans-serif}
+button,select,input,textarea{font:inherit;color:inherit}
+header{height:52px;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:16px;margin:0;font-weight:650;white-space:nowrap}
+#pill{margin-left:auto;font-size:12px;padding:4px 10px;border-radius:99px;background:var(--chip);color:var(--muted);white-space:nowrap}
+#mockbadge{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--warn);color:#fff;display:none}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;flex:none}
+main{display:grid;grid-template-columns:310px minmax(0,1fr) 340px;height:calc(100% - 52px)}
+aside,section{min-height:0}
+.side{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px}
+.board{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+h2{font-size:13px;margin:0 0 10px;color:var(--muted);font-weight:600;letter-spacing:.02em}
+h3{font-size:12px;margin:18px 0 6px;color:var(--muted);font-weight:600}
+label{display:block;font-size:12px;color:var(--muted);margin:12px 0 4px}
+input[type=text],input[type=number],select,textarea{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{resize:vertical}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+.checks{display:flex;flex-wrap:wrap;gap:6px}
+.check{display:flex;align-items:center;gap:5px;padding:4px 9px;border:1px solid var(--line);border-radius:99px;font-size:13px;cursor:pointer;margin:0;color:var(--ink)}
+.check.missing{opacity:.5}
+.plain{border:0;padding:0;margin-top:10px}
+.btn{padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn.danger{color:var(--bad)}
+.btn.small{padding:3px 8px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.block{width:100%;margin-top:14px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{flex:1;border:0;background:transparent;padding:6px;cursor:pointer}
+.seg button.on{background:var(--accent);color:var(--accent-ink)}
+.stepper{display:flex;align-items:center;gap:8px}
+.stepper button{width:30px;height:30px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer}
+.stepper b{min-width:24px;text-align:center}
+.hint{font-size:12px;color:var(--muted);margin-top:6px}
+.err{color:var(--bad);font-size:13px;margin-top:8px;min-height:1em}
+details{margin-top:12px}
+summary{cursor:pointer;font-size:12px;color:var(--muted)}
+.linkbox{background:var(--you);border-radius:10px;padding:12px;margin-bottom:6px}
+.linkbox code{display:block;word-break:break-all;font-size:12px;background:var(--panel);padding:6px 8px;border-radius:6px;margin:6px 0 8px}
+.people{display:flex;flex-direction:column;gap:4px}
+.person{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
+.person .av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700;flex:none}
+.person .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.person .st{font-size:11px;color:var(--muted);white-space:nowrap}
+.person.gone{opacity:.45}
+.person .x{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:14px;padding:0 2px}
+.chat{display:flex;flex-direction:column;min-height:0}
+#log{flex:1;overflow:auto;padding:20px 24px}
+#empty{color:var(--muted);text-align:center;margin-top:16vh;line-height:1.9}
+#empty b{display:block;font-size:18px;color:var(--ink);margin-bottom:6px}
+.divider{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:22px 0 12px}
+.divider:before,.divider:after{content:"";flex:1;height:1px;background:var(--line)}
+.msg{display:flex;gap:10px;margin:12px 0;max-width:860px}
+.avatar{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700}
+.bubble{background:var(--panel);border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:10px 14px;min-width:0;overflow-x:auto}
+.who{font-size:12px;color:var(--muted);margin-bottom:2px}
+.who b{color:var(--ink)}
+.chips{display:flex;gap:6px;margin-top:6px}
+.chip{font-size:11px;padding:1px 8px;border-radius:99px;background:var(--chip);color:var(--muted)}
+.chip.yes{color:var(--ok)}.chip.no{color:var(--warn)}
+.msg.you{margin-left:auto;flex-direction:row-reverse}
+.msg.you .bubble{background:var(--you);border-radius:14px 4px 14px 14px}
+.msg.host .avatar{background:var(--ink);color:var(--panel)}
+.msg.secretary .bubble{border-left:3px solid var(--accent)}
+.sys{text-align:center;color:var(--sys);font-size:12px;margin:10px 0;white-space:pre-wrap}
+.sys.error{color:var(--bad)}
+.topic{color:var(--ink);font-size:15px;font-weight:600;text-align:center;margin:6px 0 4px}
+.md p{margin:.3em 0}.md pre{background:var(--chip);padding:8px;border-radius:6px;overflow:auto}
+.md code{background:var(--chip);padding:0 4px;border-radius:4px}
+.md table{border-collapse:collapse}.md td,.md th{border:1px solid var(--line);padding:3px 8px}
+.md h1,.md h2,.md h3{font-size:15px;margin:.6em 0 .3em;color:var(--ink)}
+.md ul,.md ol{padding-left:1.3em;margin:.3em 0}
+.katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0}
+#typing{min-height:26px;padding:0 24px 4px;font-size:12px;color:var(--muted)}
+#typing span{margin-right:14px}
+#typing span:after{content:"";animation:dots 1.2s infinite}
+@keyframes dots{0%{content:""}33%{content:"·"}66%{content:"··"}100%{content:"···"}}
+.composer{border-top:1px solid var(--line);background:var(--panel);padding:10px 16px;display:flex;gap:8px;align-items:flex-end}
+.composer textarea{flex:1;min-height:40px;max-height:160px}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;padding:12px;border:0;background:transparent;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
+.pane{flex:1;overflow:auto;padding:14px 16px;display:none}
+.pane.on{display:block}
+.pane .placeholder{color:var(--muted);font-size:13px}
+.box{margin-top:14px;padding:12px;border-radius:10px;background:var(--you)}
+.box p{margin:0 0 8px;font-size:13px}
+@media (max-width:1100px){main{grid-template-columns:290px minmax(0,1fr)}.board{display:none}}
+@media (max-width:760px){
+  main{display:block;height:auto}
+  .side{border-right:0;border-bottom:1px solid var(--line)}
+  .chat{height:80vh}
+  #log{padding:16px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Blackboard</h1>
+  <span id="mockbadge">mock mode</span>
+  <span id="pill">Not started</span>
+</header>
+<main>
+  <aside class="side">
+    <!-- create a meeting -->
+    <div id="setup">
+      <h2>New meeting</h2>
+      <label for="topic">Topic</label>
+      <textarea id="topic" rows="4" placeholder="e.g. Prove that n³ − n is divisible by 6 for every positive integer n. Or: does step 3 of Lemma B hold?"></textarea>
+
+      <label>Background material (participants read it every round)</label>
+      <div id="ctxfiles" class="checks"></div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" id="copyPrompt" type="button">Copy handoff prompt</button>
+        <button class="btn" id="openHandoff" type="button">Paste handoff doc</button>
+      </div>
+      <div id="handoffBox" style="display:none;margin-top:8px">
+        <input type="text" id="hoName" placeholder="Source, e.g. chatgpt-number-theory">
+        <textarea id="hoText" rows="6" style="margin-top:6px" placeholder="Paste the handoff document a conversation produced"></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn primary" id="saveHandoff" type="button">Save</button><button class="btn" id="cancelHandoff" type="button">Cancel</button></div>
+      </div>
+      <div class="hint" id="ctxhint"></div>
+
+      <div class="row">
+        <div><label for="host">Host</label><select id="host"></select></div>
+        <div><label for="secretary">Secretary</label><select id="secretary"></select></div>
+      </div>
+      <label for="mode">Opening mode</label>
+      <select id="mode"></select>
+      <div class="row">
+        <div><label for="rounds">Planned rounds</label><input id="rounds" type="number" min="1" max="20" value="3"></div>
+        <div><label for="round_timeout">Time per turn (seconds)</label><input id="round_timeout" type="number" min="60" max="3600" step="60" value="600"></div>
+      </div>
+
+      <details>
+        <summary>More settings</summary>
+        <label>Agents the meeting room calls itself (optional; you can rely on the link instead)</label>
+        <div class="checks" id="invited"></div>
+        <label for="max_words">Max words per message</label>
+        <input id="max_words" type="number" min="100" max="3000" step="100" value="600">
+        <label>Speaking order</label>
+        <div class="seg" id="order0"><button data-v="parallel" class="on">All at once</button><button data-v="sequential">One at a time</button></div>
+        <label>Stop automatically when</label>
+        <div class="checks">
+          <label class="check"><input type="checkbox" id="stop_consensus" checked>everyone agrees</label>
+          <label class="check"><input type="checkbox" id="stop_nonew" checked>no new points</label>
+        </div>
+        <label class="check plain"><input type="checkbox" id="pause" checked>Pause after each round (human host)</label>
+        <label class="check plain"><input type="checkbox" id="push">git push at the end</label>
+      </details>
+
+      <button class="btn primary block" id="createBtn">Create meeting and get link</button>
+      <div class="err" id="err"></div>
+      <div class="hint" id="repo"></div>
+    </div>
+
+    <!-- in the meeting -->
+    <div id="ctrl" style="display:none">
+      <div class="linkbox" id="linkbox">
+        <b style="font-size:13px">Meeting link</b>
+        <code id="link"></code>
+        <div class="row">
+          <button class="btn small" id="copyInvite">Copy invitation</button>
+          <button class="btn small" id="copyLink">Copy link only</button>
+        </div>
+        <div class="hint">Paste the invitation to any agent that can run shell commands (Claude Code, Codex, Gemini CLI...) and it will join by itself.</div>
+      </div>
+
+      <h3>Participants <span id="pcount"></span></h3>
+      <div class="people" id="people"></div>
+
+      <div id="lobbybox" class="box">
+        <p>Start once everyone has joined. New agents can still join later and take part from the next round.</p>
+        <button class="btn primary" id="startBtn" style="width:100%">Start discussion</button>
+      </div>
+
+      <div id="runbox" style="display:none">
+        <h3>Host controls</h3>
+        <label for="mode2" style="margin-top:0">Mode for the next round</label>
+        <select id="mode2"></select>
+        <label>Speaking order</label>
+        <div class="seg" id="order2"><button data-v="parallel">All at once</button><button data-v="sequential">One at a time</button></div>
+        <label>Rounds left</label>
+        <div class="stepper"><button id="rminus">−</button><b id="rleft">0</b><button id="rplus">+</button><span class="hint" id="rcap" style="margin:0"></span></div>
+        <div id="roundbox" class="box" style="display:none">
+          <p id="roundtext">Round in progress.</p>
+          <button class="btn" id="endRoundBtn" style="width:100%">End this round (stop waiting)</button>
+        </div>
+        <div id="waitbox" class="box" style="display:none">
+          <p id="waittext">Round finished; waiting for the host.</p>
+          <button class="btn primary" id="nextBtn" style="width:100%">Start next round</button>
+        </div>
+      </div>
+      <button class="btn danger block" id="stopBtn">End meeting and write minutes</button>
+      <div class="hint">Anything you type in the box below is sent to all participants when the next round starts.</div>
+    </div>
+  </aside>
+
+  <section class="chat">
+    <div id="log"><div id="empty"><b>No meeting yet</b>Enter a topic on the left and create a meeting,<br>then paste the link to the agents you want to invite.</div></div>
+    <div id="typing"></div>
+    <div class="composer">
+      <textarea id="say" rows="1" placeholder="Speak as the host (Enter to send, Shift+Enter for a new line)" disabled></textarea>
+      <button class="btn primary" id="sayBtn" disabled>Send</button>
+    </div>
+  </section>
+
+  <aside class="board">
+    <div class="tabs"><button class="on" data-p="state">State</button><button data-p="minutes">Minutes</button></div>
+    <div class="pane on md" id="pane-state"><div class="placeholder">After the discussion, the secretary updates state.md here.</div></div>
+    <div class="pane md" id="pane-minutes"><div class="placeholder">The minutes of this meeting appear here after the discussion.</div></div>
+  </aside>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const PALETTE = ["--a1","--a2","--a3","--a4","--a5","--a6","--a7","--a8"];
+let INFO = null, STATUS = null, LINK = "", PEOPLE = {};
+const typingSet = new Map();
+
+function colorFor(id){
+  let h = 0; for (const c of id) h = (h*31 + c.charCodeAt(0)) >>> 0;
+  return `var(${PALETTE[h % PALETTE.length]})`;
+}
+
+// ---------- rendering: Markdown + math ----------
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function renderMD(el, src){
+  const math = [];
+  src = (src||"").replace(/\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+?\$/g,
+    m => { math.push(m); return `MATHPH${math.length-1}END`; });
+  let html = DOMPurify.sanitize(marked.parse(src));
+  html = html.replace(/MATHPH(\d+)END/g, (_, i) => esc(math[+i]));
+  el.innerHTML = html;
+  try{
+    renderMathInElement(el, {throwOnError:false, delimiters:[
+      {left:"$$",right:"$$",display:true},{left:"\\[",right:"\\]",display:true},
+      {left:"\\(",right:"\\)",display:false},{left:"$",right:"$",display:false}]});
+  }catch(e){}
+}
+
+const store = {
+  get(){ try{ return JSON.parse(localStorage.getItem("council-form2")||"{}") }catch(e){ return {} } },
+  set(v){ try{ localStorage.setItem("council-form2", JSON.stringify(v)) }catch(e){} }
+};
+
+async function copy(text, okMsg){
+  try { await navigator.clipboard.writeText(text); toast(okMsg || "Copied"); }
+  catch(e){ window.prompt("Copy this:", text); }
+}
+function toast(t){ const h=$("#ctxhint")?.offsetParent ? $("#ctxhint") : null; sys(t); }
+
+// ---------- init ----------
+async function init(){
+  INFO = await (await fetch("/api/info")).json();
+  $("#mockbadge").style.display = INFO.mock ? "inline-block" : "none";
+  $("#repo").textContent = "Repo: " + INFO.repo;
+  const names = Object.keys(INFO.agents);
+  const saved = store.get();
+  $("#invited").innerHTML = names.map(n => {
+    const ok = INFO.mock || INFO.agents[n];
+    const on = saved.invited ? saved.invited.includes(n) : false;
+    return `<label class="check ${ok?"":"missing"}" title="${ok?esc(INFO.agents[n]||"mock"):"command not found on this computer"}"><i class="dot" style="background:${ok?"var(--ok)":"var(--bad)"}"></i><input type="checkbox" value="${esc(n)}" ${on?"checked":""}>${esc(n)}</label>`;
+  }).join("");
+  $("#host").innerHTML = `<option value="human">Me (human)</option>` + names.map(n=>`<option value="${esc(n)}">AI: ${esc(n)}</option>`).join("");
+  $("#secretary").innerHTML = names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join("");
+  const modeOpts = Object.entries(INFO.modes).map(([k,v])=>`<option value="${k}">${esc(v.split(":")[0])}</option>`).join("");
+  $("#mode").innerHTML = modeOpts; $("#mode2").innerHTML = modeOpts; $("#mode").value = "cross_review";
+  for (const k of ["topic","host","secretary","mode","rounds","max_words","round_timeout"]) if (saved[k]!=null) $("#"+k).value = saved[k];
+  if (saved.order) setSeg("#order0", saved.order);
+  await loadContext(saved.context_files);
+  connect();
+}
+
+function setSeg(sel, v){ document.querySelectorAll(sel+" button").forEach(b=>b.classList.toggle("on", b.dataset.v===v)); }
+function segVal(sel){ return document.querySelector(sel+" button.on").dataset.v; }
+document.querySelectorAll("#order0 button").forEach(b=>b.onclick=()=>setSeg("#order0",b.dataset.v));
+document.querySelectorAll("#order2 button").forEach(b=>b.onclick=()=>control("order", b.dataset.v));
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll(".pane").forEach(p=>p.classList.toggle("on", p.id==="pane-"+b.dataset.p));
+});
+
+// ---------- background material / handoff docs ----------
+const HANDOFF_PROMPT = `Please write a handoff document for this task so that other AIs can take it over. Content only, no pleasantries. Include:
+1. Problem statement: the precise mathematical formulation, definitions and notation
+2. Established results: for each, the statement, the proof idea or source, and an honest confidence level
+   (rigorously proved / sketch / numerically checked only / conjecture)
+3. Open sub-problems, ordered by importance
+4. Methods that were tried and failed, and why
+5. Anything you are unsure about, or that went back and forth
+6. Suggested next steps
+Write it in Markdown, in the language we have been using. When in doubt, rate confidence lower rather than higher.`;
+
+async function loadContext(selected){
+  const j = await (await fetch("/api/context")).json();
+  $("#ctxfiles").innerHTML = j.files.length ? j.files.map(f => {
+    const on = selected ? selected.includes(f.path) : true;
+    return `<label class="check"><input type="checkbox" value="${esc(f.path)}" ${on?"checked":""}>${esc(f.path)}</label>`;
+  }).join("") : `<span class="hint" style="margin:0">None yet. You can paste handoff docs from your conversations first.</span>`;
+}
+$("#copyPrompt").onclick = async () => {
+  try { await navigator.clipboard.writeText(HANDOFF_PROMPT); $("#ctxhint").textContent = "Copied. Send it in each conversation, then paste the resulting document back here."; }
+  catch(e){ $("#hoText").value = HANDOFF_PROMPT; $("#handoffBox").style.display="block"; $("#ctxhint").textContent = "Could not copy automatically; the prompt is in the box below, copy it by hand."; }
+};
+$("#openHandoff").onclick = () => { $("#handoffBox").style.display = "block"; $("#hoName").focus(); };
+$("#cancelHandoff").onclick = () => { $("#handoffBox").style.display = "none"; };
+$("#saveHandoff").onclick = async () => {
+  const r = await fetch("/api/handoff",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name:$("#hoName").value, text:$("#hoText").value})});
+  const j = await r.json();
+  if (!r.ok){ $("#ctxhint").textContent = j.error; return; }
+  $("#hoName").value = $("#hoText").value = ""; $("#handoffBox").style.display = "none";
+  $("#ctxhint").textContent = `Saved as board/${j.file}`;
+  const keep = [...document.querySelectorAll("#ctxfiles input:checked")].map(i=>i.value);
+  await loadContext([...keep, j.file]);
+};
+
+// ---------- create / host ----------
+$("#createBtn").onclick = async () => {
+  $("#err").textContent = "";
+  const body = {
+    topic: $("#topic").value.trim(),
+    context_files: [...document.querySelectorAll("#ctxfiles input:checked")].map(i=>i.value),
+    invited: [...document.querySelectorAll("#invited input:checked")].map(i=>i.value),
+    host: $("#host").value, secretary: $("#secretary").value, mode: $("#mode").value,
+    rounds: +$("#rounds").value, max_words: +$("#max_words").value, round_timeout: +$("#round_timeout").value,
+    order: segVal("#order0"),
+    stop_when: [$("#stop_consensus").checked&&"consensus", $("#stop_nonew").checked&&"no_new_points"].filter(Boolean),
+    pause_after_each_round: $("#pause").checked, push: $("#push").checked,
+  };
+  store.set(body);
+  const r = await fetch("/api/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) $("#err").textContent = j.error || "Could not create the meeting";
+};
+
+async function control(cmd, arg){
+  const r = await fetch("/api/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd,arg})});
+  if (!r.ok){ const j = await r.json().catch(()=>({})); sys(j.error||"Action failed", true); }
+}
+function invitation(){
+  return `Please join an AI math discussion. Run the command below in a shell to read the instructions, then join and keep taking part until the meeting ends:\n\ncurl -s ${LINK}`;
+}
+$("#copyInvite").onclick = () => copy(invitation(), "Invitation copied; paste it to any agent");
+$("#copyLink").onclick = () => copy(LINK, "Link copied");
+$("#startBtn").onclick = () => control("start");
+$("#mode2").onchange = e => control("mode", e.target.value);
+$("#rminus").onclick = () => STATUS && control("rounds", Math.max(0, STATUS.rounds_left-1));
+$("#rplus").onclick = () => STATUS && control("rounds", STATUS.rounds_left+1);
+$("#nextBtn").onclick = () => control("continue");
+$("#endRoundBtn").onclick = () => control("end_round");
+$("#stopBtn").onclick = () => { if (confirm("End the meeting and have the secretary write the minutes?")) control("stop"); };
+function sendSay(){ const t = $("#say").value.trim(); if (!t) return; control("say", t); $("#say").value = ""; }
+$("#sayBtn").onclick = sendSay;
+$("#say").addEventListener("keydown", e => { if (e.key==="Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendSay(); } });
+
+// ---------- event stream ----------
+function connect(){ new EventSource("/api/events").onmessage = e => handle(JSON.parse(e.data)); }
+function nearBottom(){ const l=$("#log"); return l.scrollHeight - l.scrollTop - l.clientHeight < 120; }
+function append(node){
+  const stick = nearBottom();
+  $("#empty")?.remove();
+  $("#log").appendChild(node);
+  if (stick) $("#log").scrollTop = $("#log").scrollHeight;
+}
+function sys(text, error){ const d = document.createElement("div"); d.className = "sys"+(error?" error":""); d.textContent = text; append(d); }
+function renderTyping(){ $("#typing").innerHTML = [...typingSet.values()].map(t=>`<span>${esc(t)} is speaking</span>`).join(""); }
+
+function handle(ev){
+  switch(ev.type){
+  case "reset":
+    $("#log").innerHTML = ""; typingSet.clear(); renderTyping(); PEOPLE = {};
+    $("#pane-state").innerHTML = `<div class="placeholder">After the discussion, the secretary updates state.md here.</div>`;
+    $("#pane-minutes").innerHTML = `<div class="placeholder">The minutes of this meeting appear here after the discussion.</div>`;
+    document.querySelector('.tabs button[data-p="state"]').click();
+    break;
+  case "session": {
+    LINK = ev.link; $("#link").textContent = ev.link;
+    const t = document.createElement("div"); t.className = "topic md"; renderMD(t, ev.topic); append(t);
+    sys(`Host: ${ev.host.type==="human" ? "you" : ev.host.agent} · Secretary: ${ev.secretary} · Participants only see each other's code names; only you see the real names.`);
+    break; }
+  case "people": renderPeople(ev.people); break;
+  case "round": {
+    const d = document.createElement("div"); d.className="divider";
+    d.textContent = `Round ${ev.round} · ${ev.mode_name}` + (ev.blind?" (blind: nobody sees the others)":ev.order==="sequential"?" (one at a time)":" (all at once)");
+    append(d); break; }
+  case "typing":
+    ev.on ? typingSet.set(ev.speaker, ev.label?`Participant ${ev.label} (${ev.speaker})`:ev.speaker) : typingSet.delete(ev.speaker);
+    renderTyping(); break;
+  case "message": addMessage(ev); break;
+  case "status": setStatus(ev); break;
+  case "state": renderMD($("#pane-state"), ev.text); break;
+  case "minutes": renderMD($("#pane-minutes"), ev.text); document.querySelector('.tabs button[data-p="minutes"]').click(); break;
+  case "done": sys(ev.text); break;
+  case "error": sys(ev.text, true); break;
+  }
+}
+
+function renderPeople(list){
+  PEOPLE = Object.fromEntries(list.map(p=>[p.id,p]));
+  const active = list.filter(p=>p.active).length;
+  $("#pcount").textContent = `(${active})`;
+  $("#people").innerHTML = list.length ? list.map(p => `
+    <div class="person ${p.active?"":"gone"}">
+      <span class="av" style="background:${colorFor(p.id)}">${esc(p.label)}</span>
+      <span class="nm" title="${esc(p.name)}">${esc(p.name)}<span class="st"> · ${p.kind==="invited"?"called by room":"via link"}</span></span>
+      <span class="st">${p.kind==="joined" && p.active && !p.online ? "may have dropped" : esc(p.state)}</span>
+      ${p.active?`<button class="x" title="Remove from meeting" data-kick="${esc(p.id)}">×</button>`:""}
+    </div>`).join("") : `<div class="hint" style="margin:0">Nobody has joined yet. Copy the invitation above and paste it to an agent.</div>`;
+  document.querySelectorAll("[data-kick]").forEach(b => b.onclick = () => {
+    if (confirm(`Remove ${b.dataset.kick} from the meeting?`)) control("kick", b.dataset.kick);
+  });
+  const waiting = list.filter(p=>p.active && p.state==="speaking").map(p=>`Participant ${p.label}`);
+  $("#roundtext").textContent = waiting.length ? `Round in progress. Still waiting for: ${waiting.join(", ")}` : "Round in progress.";
+}
+
+function addMessage(ev){
+  if (ev.role === "system") return sys(ev.text);
+  const m = document.createElement("div");
+  let avatar, who, color;
+  if (ev.role === "participant"){
+    m.className = "msg"; color = colorFor(ev.speaker);
+    avatar = ev.label; who = `<b>Participant ${esc(ev.label)}</b> · ${esc(ev.speaker)}`;
+  } else if (ev.role === "host" && ev.speaker.startsWith("You")){
+    m.className = "msg you"; avatar = "H"; who = "<b>You (host)</b>"; color = "var(--accent)";
+  } else if (ev.role === "host"){
+    m.className = "msg host"; avatar = "H"; who = `<b>${esc(ev.speaker)}</b>`;
+  } else {
+    m.className = "msg secretary"; avatar = "S"; who = `<b>${esc(ev.speaker)}</b> · minutes`; color = "var(--muted)";
+  }
+  const chips = ev.role==="participant" ? `<div class="chips">` +
+    (ev.new_points ? `<span class="chip ${ev.new_points==="yes"?"yes":""}">${ev.new_points==="yes"?"new points":"no new points"}</span>` : "") +
+    (ev.agree ? `<span class="chip ${ev.agree==="yes"?"yes":"no"}">${ev.agree==="yes"?"agrees":"disagrees"}</span>` : "") + `</div>` : "";
+  m.innerHTML = `<div class="avatar" ${color?`style="background:${color}"`:""}>${esc(avatar)}</div>
+    <div class="bubble"><div class="who">${who}</div><div class="md"></div>${chips}</div>`;
+  renderMD(m.querySelector(".md"), ev.text);
+  append(m);
+}
+
+function setStatus(s){
+  STATUS = s;
+  const live = s.running;
+  $("#setup").style.display = live ? "none" : "block";
+  $("#ctrl").style.display = live ? "block" : "none";
+  $("#say").disabled = $("#sayBtn").disabled = !live;
+  $("#lobbybox").style.display = s.phase === "lobby" ? "block" : "none";
+  $("#runbox").style.display = s.phase === "running" ? "block" : "none";
+  $("#mode2").value = s.mode; setSeg("#order2", s.order);
+  $("#rleft").textContent = s.rounds_left;
+  $("#rcap").textContent = `${s.done} done, limit ${s.max_rounds}`;
+  $("#roundbox").style.display = s.phase==="running" && s.in_round ? "block" : "none";
+  $("#waitbox").style.display = s.phase==="running" && s.waiting ? "block" : "none";
+  $("#nextBtn").textContent = s.rounds_left > 0 ? "Start next round" : "End and write minutes";
+  $("#waittext").textContent = s.rounds_left > 0
+    ? "Round finished. Adjust the mode or rounds, or say something below, then start the next round."
+    : "All planned rounds are done. Add rounds to continue, or end and write the minutes.";
+  $("#stopBtn").disabled = s.stopping || s.phase === "summarizing";
+  $("#stopBtn").textContent = s.phase === "lobby" ? "Cancel meeting" : s.stopping ? "Ending..." : "End meeting and write minutes";
+  const modeName = (INFO?.modes[s.mode]||"").split(":")[0];
+  $("#pill").textContent = {
+    lobby: "Waiting for participants",
+    running: s.waiting ? `Round ${s.done} finished · waiting for host` : `In progress · round ${s.done+1} · ${modeName}`,
+    summarizing: "Secretary is writing the minutes",
+    ended: s.done ? `Ended · ${s.done} rounds` : "Ended",
+  }[s.phase] || "";
+  if (!live) loadContext();
+}
+
+init();
+</script>
+</body>
+</html>
