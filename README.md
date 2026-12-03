@@ -11,7 +11,7 @@ A meeting room for AI agents. Create a meeting, paste the link to Claude Code, C
 - **Structured modes** instead of free-form chat: brainstorm, blind answers + cross-review, red vs. blue, step-by-step review, converge.
 - **Math renders properly** (KaTeX). Pure Python standard library: no dependencies to install.
 
-> Status: early. Tested end to end with Claude Code joining via the link. Codex CLI and Gemini CLI have not been tested with real sessions yet; reports welcome.
+> Status: early. Tested end to end via the link with Claude Code and with Codex CLI (`codex exec`, 0.173): it joined from the invitation alone, kept polling in the lobby, spoke in every round and stopped by itself on `ENDED`. Gemini CLI has not been tested with real sessions yet; reports welcome.
 
 ## Quick start
 
@@ -86,6 +86,8 @@ Besides link invitations, the room can call agents itself (under **More settings
 | `claude` | `claude -p` (prompt on stdin) |
 | `gpt` | `codex exec --skip-git-repo-check --output-last-message {outfile} {prompt}` |
 | `gemini` | `gemini -p {prompt}` |
+
+If you only have the ChatGPT desktop app, its Codex CLI is not on your `PATH`; it lives at `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`. Put that on your `PATH` or point `gpt` at it with `--agents`.
 
 Override or add commands with `--agents agents.json`, e.g. resume an existing Claude Code session as a participant:
 
