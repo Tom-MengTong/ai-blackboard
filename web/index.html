@@ -332,16 +332,19 @@ en: {
   addition_tag: "addition to the minutes",
   review_title_minutes: "The minutes have been sent to every participant",
   review_title_none: "Every participant has been told there are no minutes",
-  review_progress: "Confirmed and left: {done}. Still in the meeting: {left}.",
+  review_progress: "Confirmed: {done}. Not yet: {left}. Everyone leaves together once all have confirmed.",
   review_all_left: "Everyone has confirmed and left. You can end the meeting.",
   review_adds: "Additions to handle:",
   revise_btn: "Send back to a secretary to revise", append_btn: "Append the additions to the minutes",
   finish_btn: "End meeting",
-  confirm_finish_remaining: "{n} participant(s) have not confirmed yet. End the meeting anyway? They get the final minutes and stop.",
+  confirm_finish_remaining: "{n} participant(s) have not confirmed yet. End the meeting anyway? Everyone gets the final minutes and stops.",
   sec_title: "Who writes the minutes?", sec_title_revise: "Who revises the minutes?",
   sec_cancel_revise: "Cancel, back to confirmations",
   confirm_no_minutes: "End without minutes? The transcript (transcript.md) is kept, but no minutes are written and state.md is not updated. Participants will be told where the transcript is.",
   confirmed_left: "{name} confirmed the minutes and left the meeting",
+  confirmed: "{name} confirmed the minutes",
+  all_left: "Everyone has confirmed the minutes and left the meeting. You can end the meeting.",
+  "st_confirmed, waiting for others": "confirmed, waiting for others",
   skipped: "{label} ({name}) was skipped for now; it can still submit later in this round",
   pill_reviewing: "Participants are confirming the minutes", none_yet: "nobody yet", nobody: "nobody",
   "st_reviewing minutes": "reading the minutes", "st_confirmed and left": "confirmed, left",
@@ -459,7 +462,7 @@ zh: {
   addition_tag: "对纪要的补充",
   review_title_minutes: "纪要已发给所有参会者",
   review_title_none: "已通知所有参会者本次没有纪要",
-  review_progress: "已确认并退出：{done}。还在会上：{left}。",
+  review_progress: "已确认：{done}。尚未确认：{left}。所有人都确认后一起退出。",
   review_all_left: "所有人都已确认并退出，可以结束会议了。",
   review_adds: "待处理的补充：",
   revise_btn: "交回书记员修订", append_btn: "把补充附在纪要后面",
@@ -469,6 +472,9 @@ zh: {
   sec_cancel_revise: "取消，回到确认",
   confirm_no_minutes: "确定不写纪要就结束吗？讨论记录（transcript.md）会保留，但不会生成纪要，state.md 也不会更新。参会者会收到讨论记录的存放位置。",
   confirmed_left: "{name} 确认了纪要并退出会议",
+  confirmed: "{name} 确认了纪要",
+  all_left: "所有人都已确认纪要并退出会议，可以结束会议了。",
+  "st_confirmed, waiting for others": "已确认，等待其他人",
   skipped: "{label}（{name}）先被跳过，本轮仍可以随时提交",
   pill_reviewing: "参会者正在确认纪要", none_yet: "暂无", nobody: "无",
   "st_reviewing minutes": "正在看纪要", "st_confirmed and left": "已确认并退出",
@@ -784,7 +790,7 @@ $("#closingBtn").onclick = () => control("closing_round");
 $("#reviseBtn").onclick = () => control("revise");
 $("#appendBtn").onclick = () => control("append");
 $("#finishBtn").onclick = () => {
-  const left = STATUS?.review?.remaining?.length || 0;
+  const left = STATUS?.review?.pending?.length || 0;
   if (left && !confirm(t("confirm_finish_remaining", {n: left}))) return;
   control("finish");
 };
@@ -950,9 +956,9 @@ function renderReview(s){
   const r = s.review, sep = LANG === "zh" ? "、" : ", ";
   const lab = l => t("participant", {label: l});
   $("#reviewtitle").textContent = t(r.has_minutes ? "review_title_minutes" : "review_title_none");
-  $("#reviewprogress").textContent = r.remaining.length
-    ? t("review_progress", {done: r.confirmed.map(lab).join(sep) || t("none_yet"), left: r.remaining.map(lab).join(sep)})
-    : t("review_all_left");
+  $("#reviewprogress").textContent = r.all_left ? t("review_all_left")
+    : t("review_progress", {done: r.confirmed.map(lab).join(sep) || t("none_yet"),
+                            left: r.pending.map(lab).join(sep) || t("nobody")});
   $("#reviewadds").innerHTML = r.additions.length
     ? `<p class="hint" style="margin:4px 0">${esc(t("review_adds"))}</p>` + r.additions.map(a =>
         `<div class="review-add"><b>${esc(lab(a.label))} · ${esc(a.name)}</b><br>${esc(a.text)}</div>`).join("")

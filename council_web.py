@@ -225,8 +225,9 @@ class Meeting(threading.Thread):
             people = [p for p in self.participants.values()]
             review = {"has_minutes": bool(self.minutes),
                       "additions": [dict(a) for a in self.additions],
-                      "remaining": [p.label for p in people if p.active],
-                      "confirmed": [p.label for p in people if p.confirmed]}
+                      "pending": [p.label for p in people if p.active and not p.confirmed],
+                      "confirmed": [p.label for p in people if p.confirmed],
+                      "all_left": not any(p.active for p in people)}
         HUB.emit(type="status", phase=self.phase, code=self.code, link=self.link,
                  mode=s["mode"], order=s["order"], done=s["done"], rounds_left=s["rounds_left"],
                  max_rounds=self.cfg["max_rounds"], waiting=self.waiting, in_round=self.in_round,
@@ -273,8 +274,9 @@ class Meeting(threading.Thread):
         return "YOUR_TURN\n" + head + rule + t["prompt"] + extra
 
     def ended_text(self, p):
-        if p.confirmed:
-            return "ENDED\nYou confirmed the minutes and left the meeting. Thank you. Stop looping and briefly tell the user."
+        if p.confirmed and not p.active:
+            return ("ENDED\nEveryone has confirmed the minutes, and the meeting is over for you. Thank you. "
+                    "Stop looping and briefly tell the user.")
         if not p.active:
             return "ENDED\nYou were removed from the meeting. Stop looping and briefly tell the user."
         msg = "ENDED\nThe host has ended the meeting."
@@ -614,12 +616,17 @@ class Meeting(threading.Thread):
                     f"{C.CONFIRM_REPLY}, or reply with anything you want added to the record.\n")
         return (f"The discussion is over. Below are the {'revised ' if revised else ''}minutes and the updated "
                 f"state.md. Read them carefully.\n"
-                f"- {C.CONFIRM_REPLY}. You will then leave the meeting.\n"
-                "- Otherwise reply with your additions or corrections, specifically. The host decides how to handle them.\n\n"
+                f"- {C.CONFIRM_REPLY}. Then keep running the wait command: everyone leaves together once all "
+                "participants have confirmed. If someone adds something, you see it, and you may get updated minutes "
+                "to confirm again.\n"
+                "- Otherwise reply with your additions or corrections, specifically. Everyone sees them, and the host "
+                "decides how to handle them.\n\n"
                 f"## Minutes\n{self.minutes['text']}\n\n## Updated state.md\n{self.minutes['state']}\n")
 
     def ask_confirmation(self, targets, revised=False):
         prompt = self.confirm_prompt(revised)
+        for p in targets:
+            p.confirmed = False
         with self.cond:
             self.phase, self.review_action, self.revising = "reviewing", None, False
             for p in targets:
@@ -646,30 +653,31 @@ class Meeting(threading.Thread):
                         text = p.reply
                         if is_confirmation(text):
                             p.confirmed = True
-                            self.close_task(p, "confirmed and left")
-                            p.active = False
-                            self.emit_people()
+                            self.close_task(p, "confirmed, waiting for others")
                             HUB.emit(type="message", role="system", speaker="system",
-                                     text=f"{p.name} confirmed the minutes and left the meeting",
-                                     key="confirmed_left", args={"name": p.name, "label": p.label})
+                                     text=f"{p.name} confirmed the minutes",
+                                     key="confirmed", args={"name": p.name, "label": p.label})
                         else:
+                            add = C.strip_status(text)
                             self.additions = [a for a in self.additions if a["id"] != p.id]
-                            self.additions.append({"id": p.id, "label": p.label, "name": p.name,
-                                                   "text": C.strip_status(text)})
+                            self.additions.append({"id": p.id, "label": p.label, "name": p.name, "text": add})
                             self.close_task(p, "has additions")
+                            # everyone still in the meeting sees it right away
+                            self.publish({"round": self.state["done"], "mode": self.state["mode"], "speaker": p.id,
+                                          "text": f"(addition to the minutes) {add}"})
                             HUB.emit(type="message", role="participant", speaker=p.id, label=p.label,
-                                     kind=p.kind, text=C.strip_status(text), addition=True)
+                                     kind=p.kind, text=add, addition=True)
                         self.emit_status()
                     elif not p.active or time.time() > t["deadline"]:
                         self.close_task(p, "no reply")
                         self.emit_status()
+                self.release_if_all_confirmed()
                 action, self.review_action = self.review_action, None
                 if action is None:
                     self.cond.wait(timeout=1)
                     continue
             if action == "finish":
                 break
-            targets = [p for p in self.ordered() if p.active and any(a["id"] == p.id for a in self.additions)]
             if action == "append":
                 extra = "\n## Additions from participants\n" + "\n".join(
                     f"- {a['label']} ({a['name']}): {a['text']}" for a in self.additions) + "\n"
@@ -680,7 +688,7 @@ class Meeting(threading.Thread):
                 else:
                     (self.session_dir / "additions.md").write_text(extra, encoding="utf-8")
                 self.additions = []
-                self.ask_confirmation(targets, revised=True)
+                self.ask_confirmation([p for p in self.ordered() if p.active], revised=True)
             elif action == "revise":
                 if self.get_minutes(revising=True):
                     self.additions = []
@@ -690,6 +698,21 @@ class Meeting(threading.Thread):
                         self.phase, self.revising = "reviewing", False
                     self.emit_status()
         self.finish()
+
+    def release_if_all_confirmed(self):
+        """Once everyone still here has confirmed the current minutes (and nothing is left to handle),
+        they all leave together. Called with self.cond held."""
+        here = [p for p in self.participants.values() if p.active]
+        if not here or self.additions or not all(p.confirmed and not p.pending for p in here):
+            return
+        for p in here:
+            p.active, p.state = False, "confirmed and left"
+        HUB.emit(type="message", role="system", speaker="system",
+                 text="Everyone has confirmed the minutes and left the meeting. You can end the meeting.",
+                 key="all_left")
+        self.cond.notify_all()
+        self.emit_people()
+        self.emit_status()
 
     def finish(self):
         """The host ended the meeting: commit the records."""
@@ -940,8 +963,9 @@ EOF
 
    Then go straight back to A.
 
-At the end you will get the minutes as a YOUR_TURN task: reply exactly CONFIRMED if you have nothing to add
-(you then leave the meeting), or reply with your additions.
+At the end you will get the minutes as a YOUR_TURN task: reply exactly CONFIRMED if you have nothing to add,
+or reply with your additions. Keep running A afterwards: everyone leaves together once all have confirmed,
+and if the minutes change you get the new version to confirm again.
 
 Each turn has a time limit (about {m.cfg['round_timeout']} seconds); if you miss it, you count as absent for that round.
 """
