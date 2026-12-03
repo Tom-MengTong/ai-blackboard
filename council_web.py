@@ -121,7 +121,8 @@ class Meeting(threading.Thread):
                 pid, i = f"{base}#{i}", i + 1
             p = self._add(pid, pid, "joined")
             HUB.emit(type="message", role="system", speaker="system",
-                     text=f"{pid} joined the meeting (Participant {p.label})")
+                     text=f"{pid} joined the meeting (Participant {p.label})",
+                     key="joined", args={"name": pid, "label": p.label})
             self.emit_people()
             return p
 
@@ -203,7 +204,8 @@ class Meeting(threading.Thread):
             elif cmd == "kick" and arg in self.participants:
                 p = self.participants[arg]
                 p.active, p.state = False, "left"
-                HUB.emit(type="message", role="system", speaker="system", text=f"{p.name} left the meeting")
+                HUB.emit(type="message", role="system", speaker="system", text=f"{p.name} left the meeting",
+                         key="left", args={"name": p.name})
                 self.cond.notify_all()
                 self.emit_people()
             elif cmd == "stop":
@@ -221,7 +223,8 @@ class Meeting(threading.Thread):
         try:
             self._run()
         except Exception as e:  # noqa
-            HUB.emit(type="error", text=f"The meeting stopped because of an error: {e}")
+            HUB.emit(type="error", text=f"The meeting stopped because of an error: {e}",
+                     key="error_stopped", args={"error": str(e)})
         finally:
             with self.cond:
                 self.phase, self.waiting, self.in_round = "ended", False, False
@@ -243,7 +246,7 @@ class Meeting(threading.Thread):
 
         self.start_evt.wait()
         if self.stop_requested:
-            HUB.emit(type="done", text="The meeting was cancelled before it started.")
+            HUB.emit(type="done", text="The meeting was cancelled before it started.", key="cancelled")
             return
         with self.cond:
             self.phase = "running"
@@ -265,23 +268,25 @@ class Meeting(threading.Thread):
                 f"# {cfg['topic']}\n" + C.full_transcript(self.entries), encoding="utf-8")
             reason = C.should_stop(cfg, last, s) if last else None
             if reason:
-                HUB.emit(type="message", role="system", speaker="system", text=f"Stop condition met: {reason}")
+                HUB.emit(type="message", role="system", speaker="system", text=f"Stop condition met: {reason}",
+                         key="stop_met", args={"reason": reason})
                 with self.cond:
                     s["rounds_left"] = 0
             if self.stop_requested or s["done"] >= cfg["max_rounds"]:
                 break
             if self.ai_host and last:
                 who = f"Host ({cfg['host']['agent']})"
-                HUB.emit(type="typing", speaker=who, on=True)
+                HUB.emit(type="typing", speaker=who, role="host", agent=cfg["host"]["agent"], on=True)
                 d = self.ai_host.decide(s, cfg, C.render_history(self.entries, self.labels(), None))
-                HUB.emit(type="typing", speaker=who, on=False)
+                HUB.emit(type="typing", speaker=who, role="host", agent=cfg["host"]["agent"], on=False)
                 with self.cond:
                     msg = d.get("message")
                     C.apply_decision(s, d, cfg)
                 desc = describe(d)
                 if msg or desc:
-                    HUB.emit(type="message", role="host", speaker=who,
-                             text=(msg or "") + (f"\n\n<small>{desc}</small>" if desc else ""))
+                    HUB.emit(type="message", role="host", speaker=who, agent=cfg["host"]["agent"],
+                             text=(msg or "") + (f"\n\n<small>{desc}</small>" if desc else ""),
+                             msg=msg or "", decision={k: d.get(k) for k in ("action", "mode", "order", "rounds_left")})
                 self.emit_status()
             elif cfg["pause_after_each_round"] or not last:
                 self.resume.clear()
@@ -298,27 +303,29 @@ class Meeting(threading.Thread):
             self.cond.notify_all()
         self.emit_status()
         if not any(e["speaker"] != "HOST" for e in self.entries):
-            HUB.emit(type="done", text="Nobody spoke; no minutes written.")
+            HUB.emit(type="done", text="Nobody spoke; no minutes written.", key="nobody_spoke")
             return
         sec = cfg["secretary"]
-        HUB.emit(type="typing", speaker=f"Secretary ({sec})", on=True)
+        HUB.emit(type="typing", speaker=f"Secretary ({sec})", role="secretary", agent=sec, on=True)
         commit_msg = C.run_secretary(cfg, self.secretary, self.board, self.session_dir, self.entries)
-        HUB.emit(type="typing", speaker=f"Secretary ({sec})", on=False)
+        HUB.emit(type="typing", speaker=f"Secretary ({sec})", role="secretary", agent=sec, on=False)
         minutes = self.session_dir / "minutes.md"
         if minutes.exists():
             text = minutes.read_text(encoding="utf-8")
             HUB.emit(type="minutes", text=text)
-            HUB.emit(type="message", role="secretary", speaker=f"Secretary ({sec})", text=text)
+            HUB.emit(type="message", role="secretary", speaker=f"Secretary ({sec})", agent=sec, text=text)
         if state_md.exists():
             HUB.emit(type="state", text=state_md.read_text(encoding="utf-8"))
-        note = ""
+        note, committed, pushed = "", None, None
         if cfg["repo"]["commit"] and (self.repo / ".git").exists():
             rel = str(self.board.relative_to(self.repo))
             if C.git(self.repo, "add", rel) and C.git(self.repo, "commit", "-m", commit_msg):
-                note = f"Committed: {commit_msg}"
+                note, committed = f"Committed: {commit_msg}", commit_msg
                 if cfg["repo"]["push"]:
-                    note += ", pushed" if C.git(self.repo, "push") else ", push failed (see the terminal)"
-        HUB.emit(type="done", text=f"Done. Records are in {self.session_dir}" + (f"\n{note}" if note else ""))
+                    pushed = C.git(self.repo, "push")
+                    note += ", pushed" if pushed else ", push failed (see the terminal)"
+        HUB.emit(type="done", text=f"Done. Records are in {self.session_dir}" + (f"\n{note}" if note else ""),
+                 key="done", args={"dir": str(self.session_dir), "commit": committed, "pushed": pushed})
 
     def ask(self, p, prompt, rnd):
         """Ask one participant to speak; returns None on timeout, leaving, or when the host ends the round or meeting."""
@@ -376,7 +383,8 @@ class Meeting(threading.Thread):
             HUB.emit(type="typing", speaker=p.id, label=p.label, on=False)
             if text is None:
                 HUB.emit(type="message", role="system", speaker="system",
-                         text=f"Participant {p.label} ({p.name}) did not speak this round")
+                         text=f"Participant {p.label} ({p.name}) did not speak this round",
+                         key="absent", args={"label": p.label, "name": p.name})
                 return None
             m = C.STATUS_RE.search(text)
             HUB.emit(type="message", role="participant", speaker=p.id, label=p.label,
@@ -386,7 +394,8 @@ class Meeting(threading.Thread):
             return text
 
         if not roster:
-            HUB.emit(type="message", role="system", speaker="system", text="No participants; round skipped.")
+            HUB.emit(type="message", role="system", speaker="system", text="No participants; round skipped.",
+                     key="no_participants")
         elif order == "parallel" or blind:
             ex = cf.ThreadPoolExecutor(len(roster))
             futs = {ex.submit(one, p, []): p for p in roster}

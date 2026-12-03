@@ -123,64 +123,67 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
   .chat{height:80vh}
   #log{padding:16px}
 }
+#lang{margin-left:8px;font-size:12px;flex:none}
+#lang button{padding:3px 9px;white-space:nowrap}
 </style>
 </head>
 <body>
 <header>
-  <h1>AI Blackboard</h1>
-  <span id="mockbadge">mock mode</span>
-  <span id="pill">Not started</span>
+  <h1 data-i18n="app">AI Blackboard</h1>
+  <span id="mockbadge" data-i18n="mock">mock mode</span>
+  <span id="pill"></span>
+  <div class="seg" id="lang" title="Language / 语言"><button data-v="zh">中文</button><button data-v="en">EN</button></div>
 </header>
 <main>
   <aside class="side">
     <!-- create a meeting -->
     <div id="setup">
-      <h2>New meeting</h2>
-      <label for="topic">Topic</label>
-      <textarea id="topic" rows="4" placeholder="e.g. Prove that n³ − n is divisible by 6 for every positive integer n. Or: does step 3 of Lemma B hold?"></textarea>
+      <h2 data-i18n="new_meeting">New meeting</h2>
+      <label for="topic" data-i18n="topic">Topic</label>
+      <textarea id="topic" rows="4" data-i18n-ph="topic_ph"></textarea>
 
-      <label>Background material (participants read it every round)</label>
+      <label data-i18n="bg">Background material (participants read it every round)</label>
       <div id="ctxfiles" class="checks"></div>
       <div class="row" style="margin-top:8px">
-        <button class="btn" id="copyPrompt" type="button">Copy handoff prompt</button>
-        <button class="btn" id="openHandoff" type="button">Paste handoff doc</button>
+        <button class="btn" id="copyPrompt" type="button" data-i18n="copy_prompt">Copy handoff prompt</button>
+        <button class="btn" id="openHandoff" type="button" data-i18n="paste_handoff">Paste handoff doc</button>
       </div>
       <div id="handoffBox" style="display:none;margin-top:8px">
-        <input type="text" id="hoName" placeholder="Source, e.g. chatgpt-number-theory">
-        <textarea id="hoText" rows="6" style="margin-top:6px" placeholder="Paste the handoff document a conversation produced"></textarea>
-        <div class="row" style="margin-top:6px"><button class="btn primary" id="saveHandoff" type="button">Save</button><button class="btn" id="cancelHandoff" type="button">Cancel</button></div>
+        <input type="text" id="hoName" data-i18n-ph="ho_name_ph">
+        <textarea id="hoText" rows="6" style="margin-top:6px" data-i18n-ph="ho_text_ph"></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn primary" id="saveHandoff" type="button" data-i18n="save">Save</button><button class="btn" id="cancelHandoff" type="button" data-i18n="cancel">Cancel</button></div>
       </div>
       <div class="hint" id="ctxhint"></div>
 
       <div class="row">
-        <div><label for="host">Host</label><select id="host"></select></div>
-        <div><label for="secretary">Secretary</label><select id="secretary"></select></div>
+        <div><label for="host" data-i18n="host">Host</label><select id="host"></select></div>
+        <div><label for="secretary" data-i18n="secretary">Secretary</label><select id="secretary"></select></div>
       </div>
-      <label for="mode">Opening mode</label>
+      <label for="mode" data-i18n="opening_mode">Opening mode</label>
       <select id="mode"></select>
       <div class="row">
-        <div><label for="rounds">Planned rounds</label><input id="rounds" type="number" min="1" max="20" value="3"></div>
-        <div><label for="round_timeout">Time per turn (seconds)</label><input id="round_timeout" type="number" min="60" max="3600" step="60" value="600"></div>
+        <div><label for="rounds" data-i18n="planned_rounds">Planned rounds</label><input id="rounds" type="number" min="1" max="20" value="3"></div>
+        <div><label for="round_timeout" data-i18n="turn_time">Time per turn (seconds)</label><input id="round_timeout" type="number" min="60" max="3600" step="60" value="600"></div>
       </div>
 
       <details>
-        <summary>More settings</summary>
-        <label>Agents the meeting room calls itself (optional; you can rely on the link instead)</label>
+        <summary data-i18n="more">More settings</summary>
+        <label data-i18n="room_agents">Agents the meeting room calls itself (optional; you can rely on the link instead)</label>
         <div class="checks" id="invited"></div>
-        <label for="max_words">Max words per message</label>
+        <label for="max_words" data-i18n="max_words">Max words per message</label>
         <input id="max_words" type="number" min="100" max="3000" step="100" value="600">
-        <label>Speaking order</label>
-        <div class="seg" id="order0"><button data-v="parallel" class="on">All at once</button><button data-v="sequential">One at a time</button></div>
-        <label>Stop automatically when</label>
+        <label data-i18n="order">Speaking order</label>
+        <div class="seg" id="order0"><button data-v="parallel" class="on" data-i18n="parallel">All at once</button><button data-v="sequential" data-i18n="sequential">One at a time</button></div>
+        <label data-i18n="stop_when">Stop automatically when</label>
         <div class="checks">
-          <label class="check"><input type="checkbox" id="stop_consensus" checked>everyone agrees</label>
-          <label class="check"><input type="checkbox" id="stop_nonew" checked>no new points</label>
+          <label class="check"><input type="checkbox" id="stop_consensus" checked><span data-i18n="stop_consensus">everyone agrees</span></label>
+          <label class="check"><input type="checkbox" id="stop_nonew" checked><span data-i18n="stop_nonew">no new points</span></label>
         </div>
-        <label class="check plain"><input type="checkbox" id="pause" checked>Pause after each round (human host)</label>
-        <label class="check plain"><input type="checkbox" id="push">git push at the end</label>
+        <label class="check plain"><input type="checkbox" id="pause" checked><span data-i18n="pause">Pause after each round (human host)</span></label>
+        <label class="check plain"><input type="checkbox" id="push"><span data-i18n="push">git push at the end</span></label>
       </details>
 
-      <button class="btn primary block" id="createBtn">Create meeting and get link</button>
+      <button class="btn primary block" id="createBtn" data-i18n="create">Create meeting and get link</button>
       <div class="err" id="err"></div>
       <div class="hint" id="repo"></div>
     </div>
@@ -188,66 +191,263 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
     <!-- in the meeting -->
     <div id="ctrl" style="display:none">
       <div class="linkbox" id="linkbox">
-        <b style="font-size:13px">Meeting link</b>
+        <b style="font-size:13px" data-i18n="meeting_link">Meeting link</b>
         <code id="link"></code>
         <div class="row">
-          <button class="btn small" id="copyInvite">Copy invitation</button>
-          <button class="btn small" id="copyLink">Copy link only</button>
+          <button class="btn small" id="copyInvite" data-i18n="copy_invite">Copy invitation</button>
+          <button class="btn small" id="copyLink" data-i18n="copy_link">Copy link only</button>
         </div>
-        <div class="hint">Paste the invitation to any agent that can run shell commands (Claude Code, Codex, Gemini CLI...) and it will join by itself.</div>
+        <div class="hint" data-i18n="invite_hint"></div>
       </div>
 
-      <h3>Participants <span id="pcount"></span></h3>
+      <h3><span data-i18n="participants">Participants</span> <span id="pcount"></span></h3>
       <div class="people" id="people"></div>
 
       <div id="lobbybox" class="box">
-        <p>Start once everyone has joined. New agents can still join later and take part from the next round.</p>
-        <button class="btn primary" id="startBtn" style="width:100%">Start discussion</button>
+        <p data-i18n="lobby_text"></p>
+        <button class="btn primary" id="startBtn" style="width:100%" data-i18n="start">Start discussion</button>
       </div>
 
       <div id="runbox" style="display:none">
-        <h3>Host controls</h3>
-        <label for="mode2" style="margin-top:0">Mode for the next round</label>
+        <h3 data-i18n="host_controls">Host controls</h3>
+        <label for="mode2" style="margin-top:0" data-i18n="next_mode">Mode for the next round</label>
         <select id="mode2"></select>
-        <label>Speaking order</label>
-        <div class="seg" id="order2"><button data-v="parallel">All at once</button><button data-v="sequential">One at a time</button></div>
-        <label>Rounds left</label>
+        <label data-i18n="order">Speaking order</label>
+        <div class="seg" id="order2"><button data-v="parallel" data-i18n="parallel">All at once</button><button data-v="sequential" data-i18n="sequential">One at a time</button></div>
+        <label data-i18n="rounds_left">Rounds left</label>
         <div class="stepper"><button id="rminus">−</button><b id="rleft">0</b><button id="rplus">+</button><span class="hint" id="rcap" style="margin:0"></span></div>
         <div id="roundbox" class="box" style="display:none">
-          <p id="roundtext">Round in progress.</p>
-          <button class="btn" id="endRoundBtn" style="width:100%">End this round (stop waiting)</button>
+          <p id="roundtext"></p>
+          <button class="btn" id="endRoundBtn" style="width:100%" data-i18n="end_round">End this round (stop waiting)</button>
         </div>
         <div id="waitbox" class="box" style="display:none">
-          <p id="waittext">Round finished; waiting for the host.</p>
-          <button class="btn primary" id="nextBtn" style="width:100%">Start next round</button>
+          <p id="waittext"></p>
+          <button class="btn primary" id="nextBtn" style="width:100%"></button>
         </div>
       </div>
-      <button class="btn danger block" id="stopBtn">End meeting and write minutes</button>
-      <div class="hint">Anything you type in the box below is sent to all participants when the next round starts.</div>
+      <button class="btn danger block" id="stopBtn"></button>
+      <div class="hint" data-i18n="say_hint"></div>
     </div>
   </aside>
 
   <section class="chat">
-    <div id="log"><div id="empty"><b>No meeting yet</b>Enter a topic on the left and create a meeting,<br>then paste the link to the agents you want to invite.</div></div>
+    <div id="log"></div>
     <div id="typing"></div>
     <div class="composer">
-      <textarea id="say" rows="1" placeholder="Speak as the host (Enter to send, Shift+Enter for a new line)" disabled></textarea>
-      <button class="btn primary" id="sayBtn" disabled>Send</button>
+      <textarea id="say" rows="1" data-i18n-ph="say_ph" disabled></textarea>
+      <button class="btn primary" id="sayBtn" disabled data-i18n="send">Send</button>
     </div>
   </section>
 
   <aside class="board">
-    <div class="tabs"><button class="on" data-p="state">State</button><button data-p="minutes">Minutes</button></div>
-    <div class="pane on md" id="pane-state"><div class="placeholder">After the discussion, the secretary updates state.md here.</div></div>
-    <div class="pane md" id="pane-minutes"><div class="placeholder">The minutes of this meeting appear here after the discussion.</div></div>
+    <div class="tabs"><button class="on" data-p="state" data-i18n="tab_state">State</button><button data-p="minutes" data-i18n="tab_minutes">Minutes</button></div>
+    <div class="pane on md" id="pane-state"></div>
+    <div class="pane md" id="pane-minutes"></div>
   </aside>
 </main>
 
 <script>
 const $ = s => document.querySelector(s);
 const PALETTE = ["--a1","--a2","--a3","--a4","--a5","--a6","--a7","--a8"];
-let INFO = null, STATUS = null, LINK = "", PEOPLE = {};
+let INFO = null, STATUS = null, LINK = "", PEOPLE = {}, PEOPLE_LIST = [];
+let EVENTS = [];   // events of the current meeting, replayed when the language changes
 const typingSet = new Map();
+
+// ---------- language ----------
+const I18N = {
+en: {
+  app: "AI Blackboard", mock: "mock mode", new_meeting: "New meeting", topic: "Topic",
+  topic_ph: "e.g. Prove that n³ − n is divisible by 6 for every positive integer n. Or: does step 3 of Lemma B hold?",
+  bg: "Background material (participants read it every round)",
+  copy_prompt: "Copy handoff prompt", paste_handoff: "Paste handoff doc",
+  ho_name_ph: "Source, e.g. chatgpt-number-theory", ho_text_ph: "Paste the handoff document a conversation produced",
+  save: "Save", cancel: "Cancel", host: "Host", secretary: "Secretary", opening_mode: "Opening mode",
+  planned_rounds: "Planned rounds", turn_time: "Time per turn (seconds)", more: "More settings",
+  room_agents: "Agents the meeting room calls itself (optional; you can rely on the link instead)",
+  max_words: "Max words per message", order: "Speaking order", parallel: "All at once", sequential: "One at a time",
+  stop_when: "Stop automatically when", stop_consensus: "everyone agrees", stop_nonew: "no new points",
+  pause: "Pause after each round (human host)", push: "git push at the end",
+  create: "Create meeting and get link", meeting_link: "Meeting link",
+  copy_invite: "Copy invitation", copy_link: "Copy link only",
+  invite_hint: "Paste the invitation to any agent that can run shell commands (Claude Code, Codex, Gemini CLI...) and it will join by itself.",
+  participants: "Participants",
+  lobby_text: "Start once everyone has joined. New agents can still join later and take part from the next round.",
+  start: "Start discussion", host_controls: "Host controls", next_mode: "Mode for the next round", rounds_left: "Rounds left",
+  round_in_progress: "Round in progress.", round_waiting_for: "Round in progress. Still waiting for: {list}",
+  end_round: "End this round (stop waiting)", next_round: "Start next round", end_and_minutes: "End and write minutes",
+  stop: "End meeting and write minutes", cancel_meeting: "Cancel meeting", ending: "Ending...",
+  say_hint: "Anything you type in the box below is sent to all participants when the next round starts.",
+  empty_html: "<b>No meeting yet</b>Enter a topic on the left and create a meeting,<br>then paste the link to the agents you want to invite.",
+  say_ph: "Speak as the host (Enter to send, Shift+Enter for a new line)", send: "Send",
+  tab_state: "State", tab_minutes: "Minutes",
+  state_ph: "After the discussion, the secretary updates state.md here.",
+  minutes_ph: "The minutes of this meeting appear here after the discussion.",
+  copied: "Copied", copy_this: "Copy this:", repo: "Repo: {repo}", cmd_missing: "command not found on this computer",
+  me_human: "Me (human)", ai_x: "AI: {name}",
+  ctx_none: "None yet. You can paste handoff docs from your conversations first.",
+  prompt_copied: "Copied. Send it in each conversation, then paste the resulting document back here.",
+  prompt_copy_failed: "Could not copy automatically; the prompt is in the box below, copy it by hand.",
+  saved_as: "Saved as board/{file}", create_failed: "Could not create the meeting", action_failed: "Action failed",
+  invitation: "Please join an AI math discussion. Run the command below in a shell to read the instructions, then join and keep taking part until the meeting ends:\n\ncurl -s {link}",
+  invite_copied: "Invitation copied; paste it to any agent", link_copied: "Link copied",
+  confirm_stop: "End the meeting and have the secretary write the minutes?",
+  is_speaking: "{who} is speaking",
+  session_line: "Host: {host} · Secretary: {sec} · Participants only see each other's code names; only you see the real names.",
+  host_you: "you", round_div: "Round {n} · {mode}",
+  blind: " (blind: nobody sees the others)", seq_suffix: " (one at a time)", par_suffix: " (all at once)",
+  participant: "Participant {label}", called_by_room: "called by room", via_link: "via link",
+  may_dropped: "may have dropped", remove: "Remove from meeting",
+  nobody_joined: "Nobody has joined yet. Copy the invitation above and paste it to an agent.",
+  confirm_kick: "Remove {name} from the meeting?",
+  you_host: "You (host)", host_agent: "Host ({agent})", secretary_agent: "Secretary ({agent})", minutes_tag: "minutes",
+  new_points: "new points", no_new_points: "no new points", agrees: "agrees", disagrees: "disagrees",
+  rcap: "{done} done, limit {max}",
+  wait_more: "Round finished. Adjust the mode or rounds, or say something below, then start the next round.",
+  wait_last: "All planned rounds are done. Add rounds to continue, or end and write the minutes.",
+  pill_not_started: "Not started", pill_lobby: "Waiting for participants",
+  pill_waiting: "Round {n} finished · waiting for host", pill_running: "In progress · round {n} · {mode}",
+  pill_summarizing: "Secretary is writing the minutes", pill_ended_n: "Ended · {n} rounds", pill_ended: "Ended",
+  st_present: "present", st_waiting: "waiting", st_speaking: "speaking", st_spoke: "spoke",
+  "st_missed this round": "missed this round", st_left: "left",
+  mode_brainstorm: "Brainstorm", mode_cross_review: "Blind + cross-review", mode_red_blue: "Red vs. blue",
+  mode_step_review: "Step-by-step review", mode_converge: "Converge",
+  joined: "{name} joined the meeting (Participant {label})", left: "{name} left the meeting",
+  error_stopped: "The meeting stopped because of an error: {error}",
+  cancelled: "The meeting was cancelled before it started.",
+  stop_met: "Stop condition met: {reason}",
+  "reason_all participants agree with the main conclusion": "all participants agree with the main conclusion",
+  "reason_no new points this round": "no new points this round",
+  nobody_spoke: "Nobody spoke; no minutes written.", done: "Done. Records are in {dir}",
+  committed: "Committed: {msg}", pushed: ", pushed", push_failed: ", push failed (see the terminal)",
+  absent: "Participant {label} ({name}) did not speak this round", no_participants: "No participants; round skipped.",
+  dec_stop: "decided to end the discussion", dec_mode: "switched to \"{mode}\"", dec_order: "order: {order}",
+  dec_rounds: "{n} rounds left", sep: "; ",
+  handoff_prompt: `Please write a handoff document for this task so that other AIs can take it over. Content only, no pleasantries. Include:
+1. Problem statement: the precise mathematical formulation, definitions and notation
+2. Established results: for each, the statement, the proof idea or source, and an honest confidence level
+   (rigorously proved / sketch / numerically checked only / conjecture)
+3. Open sub-problems, ordered by importance
+4. Methods that were tried and failed, and why
+5. Anything you are unsure about, or that went back and forth
+6. Suggested next steps
+Write it in Markdown, in the language we have been using. When in doubt, rate confidence lower rather than higher.`,
+},
+zh: {
+  app: "AI 黑板", mock: "模拟模式", new_meeting: "新会议", topic: "议题",
+  topic_ph: "例如：证明对任意正整数 n，n³ − n 能被 6 整除。或者：引理 B 的第 3 步成立吗？",
+  bg: "背景材料（参会者每轮都会读）",
+  copy_prompt: "复制交接提示词", paste_handoff: "粘贴交接文档",
+  ho_name_ph: "来源，例如 chatgpt-数论", ho_text_ph: "粘贴某个对话生成的交接文档",
+  save: "保存", cancel: "取消", host: "主持人", secretary: "书记员", opening_mode: "开场模式",
+  planned_rounds: "计划轮数", turn_time: "每次发言时限（秒）", more: "更多设置",
+  room_agents: "由会议室直接调用的智能体（可选；也可以只用链接邀请）",
+  max_words: "每条发言字数上限", order: "发言顺序", parallel: "同时发言", sequential: "依次发言",
+  stop_when: "自动结束条件", stop_consensus: "所有人达成一致", stop_nonew: "没有新观点",
+  pause: "每轮结束后暂停（人类主持）", push: "结束时 git push",
+  create: "创建会议并获取链接", meeting_link: "会议链接",
+  copy_invite: "复制邀请语", copy_link: "只复制链接",
+  invite_hint: "把邀请语粘贴给任何能运行 shell 命令的智能体（Claude Code、Codex、Gemini CLI……），它会自己加入。",
+  participants: "参会者",
+  lobby_text: "大家都到齐后开始。之后仍可加入新的智能体，从下一轮开始参与。",
+  start: "开始讨论", host_controls: "主持控制", next_mode: "下一轮模式", rounds_left: "剩余轮数",
+  round_in_progress: "本轮进行中。", round_waiting_for: "本轮进行中，仍在等待：{list}",
+  end_round: "结束本轮（不再等待）", next_round: "开始下一轮", end_and_minutes: "结束并撰写纪要",
+  stop: "结束会议并撰写纪要", cancel_meeting: "取消会议", ending: "正在结束……",
+  say_hint: "在下方输入框里说的话，会在下一轮开始时发给所有参会者。",
+  empty_html: "<b>还没有会议</b>在左侧输入议题并创建会议，<br>然后把链接发给想邀请的智能体。",
+  say_ph: "以主持人身份发言（Enter 发送，Shift+Enter 换行）", send: "发送",
+  tab_state: "状态", tab_minutes: "纪要",
+  state_ph: "讨论结束后，书记员会在这里更新 state.md。",
+  minutes_ph: "讨论结束后，本次会议纪要会显示在这里。",
+  copied: "已复制", copy_this: "请手动复制：", repo: "仓库：{repo}", cmd_missing: "本机找不到该命令",
+  me_human: "我（人类）", ai_x: "AI：{name}",
+  ctx_none: "暂无。可以先粘贴来自其他对话的交接文档。",
+  prompt_copied: "已复制。把它发到各个对话里，再把得到的文档粘贴回这里。",
+  prompt_copy_failed: "无法自动复制；提示词已放在下方输入框，请手动复制。",
+  saved_as: "已保存为 board/{file}", create_failed: "无法创建会议", action_failed: "操作失败",
+  invitation: "请参加一场 AI 数学讨论。在 shell 中运行下面的命令阅读说明，然后加入会议，并一直参与到会议结束：\n\ncurl -s {link}",
+  invite_copied: "邀请语已复制，粘贴给任意智能体即可", link_copied: "链接已复制",
+  confirm_stop: "结束会议并让书记员撰写纪要？",
+  is_speaking: "{who} 正在发言",
+  session_line: "主持人：{host} · 书记员：{sec} · 参会者之间只能看到代号，只有你能看到真实名称。",
+  host_you: "你", round_div: "第 {n} 轮 · {mode}",
+  blind: "（盲答：互相看不到）", seq_suffix: "（依次发言）", par_suffix: "（同时发言）",
+  participant: "参会者 {label}", called_by_room: "会议室调用", via_link: "通过链接",
+  may_dropped: "可能已掉线", remove: "移出会议",
+  nobody_joined: "还没有人加入。复制上方的邀请语并粘贴给智能体。",
+  confirm_kick: "把 {name} 移出会议？",
+  you_host: "你（主持人）", host_agent: "主持人（{agent}）", secretary_agent: "书记员（{agent}）", minutes_tag: "纪要",
+  new_points: "有新观点", no_new_points: "无新观点", agrees: "同意", disagrees: "不同意",
+  rcap: "已完成 {done} 轮，上限 {max}",
+  wait_more: "本轮结束。可以调整模式或轮数，或在下方发言，然后开始下一轮。",
+  wait_last: "计划的轮数已全部完成。增加轮数可继续，或结束并撰写纪要。",
+  pill_not_started: "未开始", pill_lobby: "等待参会者",
+  pill_waiting: "第 {n} 轮结束 · 等待主持人", pill_running: "进行中 · 第 {n} 轮 · {mode}",
+  pill_summarizing: "书记员正在撰写纪要", pill_ended_n: "已结束 · 共 {n} 轮", pill_ended: "已结束",
+  st_present: "在场", st_waiting: "等待中", st_speaking: "发言中", st_spoke: "已发言",
+  "st_missed this round": "本轮缺席", st_left: "已离开",
+  mode_brainstorm: "头脑风暴", mode_cross_review: "盲答 + 交叉评审", mode_red_blue: "红蓝对抗",
+  mode_step_review: "逐步审查", mode_converge: "收敛",
+  joined: "{name} 加入了会议（参会者 {label}）", left: "{name} 离开了会议",
+  error_stopped: "会议因错误而停止：{error}",
+  cancelled: "会议在开始前已取消。",
+  stop_met: "满足结束条件：{reason}",
+  "reason_all participants agree with the main conclusion": "所有参会者都同意主要结论",
+  "reason_no new points this round": "本轮没有新观点",
+  nobody_spoke: "没有人发言，未撰写纪要。", done: "完成。记录保存在 {dir}",
+  committed: "已提交：{msg}", pushed: "，已推送", push_failed: "，推送失败（见终端）",
+  absent: "参会者 {label}（{name}）本轮未发言", no_participants: "没有参会者，本轮跳过。",
+  dec_stop: "决定结束讨论", dec_mode: "切换到「{mode}」", dec_order: "顺序：{order}",
+  dec_rounds: "剩余 {n} 轮", sep: "；",
+  handoff_prompt: `请为这个任务写一份交接文档，让其他 AI 能接手。只写内容，不要客套。包括：
+1. 问题陈述：精确的数学表述、定义和记号
+2. 已有结果：每条写出命题、证明思路或来源，以及诚实的可信度
+   （已严格证明 / 只有思路 / 仅数值验证 / 猜想）
+3. 尚未解决的子问题，按重要性排序
+4. 试过但失败的方法，以及失败原因
+5. 你不确定的地方，或者反复改过的地方
+6. 建议的下一步
+用 Markdown 书写，使用我们一直在用的语言。拿不准时，可信度宁可往低里评。`,
+},
+};
+// error messages returned by the server (English) -> Chinese
+const SERVER_ERR_ZH = {
+  "Please enter a topic": "请输入议题", "Unknown mode": "未知模式", "Nobody has joined yet": "还没有人加入",
+  "Invalid action": "无效操作", "No meeting in progress": "没有进行中的会议",
+  "A meeting is already in progress": "已有会议在进行中", "Malformed request": "请求格式错误",
+  "Both a name and the content are required": "名称和内容都必须填写",
+};
+let LANG = (() => {
+  try { const v = localStorage.getItem("council-lang"); if (v === "zh" || v === "en") return v; } catch(e){}
+  return /^zh/i.test(navigator.language || "") ? "zh" : "en";
+})();
+function t(key, vars){
+  let s = I18N[LANG][key] ?? I18N.en[key] ?? key;
+  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+  return s;
+}
+function serverErr(msg){
+  if (LANG !== "zh" || !msg) return msg;
+  if (SERVER_ERR_ZH[msg]) return SERVER_ERR_ZH[msg];
+  const m = msg.match(/^This agent is not configured: (.*)$/);
+  return m ? `未配置这个智能体：${m[1]}` : msg;
+}
+function modeName(k){ return I18N[LANG]["mode_"+k] ? t("mode_"+k) : (INFO?.modes[k]||k).split(":")[0]; }
+function applyStatic(){
+  document.documentElement.lang = LANG === "zh" ? "zh-CN" : "en";
+  document.title = t("app");
+  document.querySelectorAll("[data-i18n]").forEach(el => el.textContent = t(el.dataset.i18n));
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => el.placeholder = t(el.dataset.i18nPh));
+  setSeg("#lang", LANG);
+}
+function setLang(l){
+  if (l === LANG) return;
+  LANG = l;
+  try { localStorage.setItem("council-lang", l); } catch(e){}
+  applyStatic();
+  if (INFO) renderSetupOptions();
+  replay();
+}
 
 function colorFor(id){
   let h = 0; for (const c of id) h = (h*31 + c.charCodeAt(0)) >>> 0;
@@ -276,27 +476,39 @@ const store = {
 };
 
 async function copy(text, okMsg){
-  try { await navigator.clipboard.writeText(text); toast(okMsg || "Copied"); }
-  catch(e){ window.prompt("Copy this:", text); }
+  try { await navigator.clipboard.writeText(text); toast(okMsg || t("copied")); }
+  catch(e){ window.prompt(t("copy_this"), text); }
 }
-function toast(t){ const h=$("#ctxhint")?.offsetParent ? $("#ctxhint") : null; sys(t); }
+function toast(text){ sys(text); }
 
 // ---------- init ----------
-async function init(){
-  INFO = await (await fetch("/api/info")).json();
-  $("#mockbadge").style.display = INFO.mock ? "inline-block" : "none";
-  $("#repo").textContent = "Repo: " + INFO.repo;
+function renderSetupOptions(){
+  $("#repo").textContent = t("repo", {repo: INFO.repo});
   const names = Object.keys(INFO.agents);
+  const keep = id => $(id).value;
+  const prev = {host: keep("#host"), secretary: keep("#secretary"), mode: keep("#mode"), mode2: keep("#mode2")};
+  const checked = new Set([...document.querySelectorAll("#invited input:checked")].map(i=>i.value));
   const saved = store.get();
   $("#invited").innerHTML = names.map(n => {
     const ok = INFO.mock || INFO.agents[n];
-    const on = saved.invited ? saved.invited.includes(n) : false;
-    return `<label class="check ${ok?"":"missing"}" title="${ok?esc(INFO.agents[n]||"mock"):"command not found on this computer"}"><i class="dot" style="background:${ok?"var(--ok)":"var(--bad)"}"></i><input type="checkbox" value="${esc(n)}" ${on?"checked":""}>${esc(n)}</label>`;
+    const on = $("#invited").children.length ? checked.has(n) : (saved.invited ? saved.invited.includes(n) : false);
+    return `<label class="check ${ok?"":"missing"}" title="${ok?esc(INFO.agents[n]||t("mock")):t("cmd_missing")}"><i class="dot" style="background:${ok?"var(--ok)":"var(--bad)"}"></i><input type="checkbox" value="${esc(n)}" ${on?"checked":""}>${esc(n)}</label>`;
   }).join("");
-  $("#host").innerHTML = `<option value="human">Me (human)</option>` + names.map(n=>`<option value="${esc(n)}">AI: ${esc(n)}</option>`).join("");
+  $("#host").innerHTML = `<option value="human">${esc(t("me_human"))}</option>` + names.map(n=>`<option value="${esc(n)}">${esc(t("ai_x",{name:n}))}</option>`).join("");
   $("#secretary").innerHTML = names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join("");
-  const modeOpts = Object.entries(INFO.modes).map(([k,v])=>`<option value="${k}">${esc(v.split(":")[0])}</option>`).join("");
-  $("#mode").innerHTML = modeOpts; $("#mode2").innerHTML = modeOpts; $("#mode").value = "cross_review";
+  const modeOpts = Object.keys(INFO.modes).map(k=>`<option value="${k}">${esc(modeName(k))}</option>`).join("");
+  $("#mode").innerHTML = modeOpts; $("#mode2").innerHTML = modeOpts;
+  for (const k of ["host","secretary","mode","mode2"]) if (prev[k]) $("#"+k).value = prev[k];
+}
+
+async function init(){
+  applyStatic();
+  resetView();
+  INFO = await (await fetch("/api/info")).json();
+  $("#mockbadge").style.display = INFO.mock ? "inline-block" : "none";
+  renderSetupOptions();
+  $("#mode").value = "cross_review";
+  const saved = store.get();
   for (const k of ["topic","host","secretary","mode","rounds","max_words","round_timeout"]) if (saved[k]!=null) $("#"+k).value = saved[k];
   if (saved.order) setSeg("#order0", saved.order);
   await loadContext(saved.context_files);
@@ -305,6 +517,7 @@ async function init(){
 
 function setSeg(sel, v){ document.querySelectorAll(sel+" button").forEach(b=>b.classList.toggle("on", b.dataset.v===v)); }
 function segVal(sel){ return document.querySelector(sel+" button.on").dataset.v; }
+document.querySelectorAll("#lang button").forEach(b=>b.onclick=()=>setLang(b.dataset.v));
 document.querySelectorAll("#order0 button").forEach(b=>b.onclick=()=>setSeg("#order0",b.dataset.v));
 document.querySelectorAll("#order2 button").forEach(b=>b.onclick=()=>control("order", b.dataset.v));
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
@@ -313,26 +526,18 @@ document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
 });
 
 // ---------- background material / handoff docs ----------
-const HANDOFF_PROMPT = `Please write a handoff document for this task so that other AIs can take it over. Content only, no pleasantries. Include:
-1. Problem statement: the precise mathematical formulation, definitions and notation
-2. Established results: for each, the statement, the proof idea or source, and an honest confidence level
-   (rigorously proved / sketch / numerically checked only / conjecture)
-3. Open sub-problems, ordered by importance
-4. Methods that were tried and failed, and why
-5. Anything you are unsure about, or that went back and forth
-6. Suggested next steps
-Write it in Markdown, in the language we have been using. When in doubt, rate confidence lower rather than higher.`;
-
 async function loadContext(selected){
   const j = await (await fetch("/api/context")).json();
+  if (!selected && $("#ctxfiles").querySelector("input"))
+    selected = [...document.querySelectorAll("#ctxfiles input:checked")].map(i=>i.value);
   $("#ctxfiles").innerHTML = j.files.length ? j.files.map(f => {
     const on = selected ? selected.includes(f.path) : true;
     return `<label class="check"><input type="checkbox" value="${esc(f.path)}" ${on?"checked":""}>${esc(f.path)}</label>`;
-  }).join("") : `<span class="hint" style="margin:0">None yet. You can paste handoff docs from your conversations first.</span>`;
+  }).join("") : `<span class="hint" style="margin:0">${esc(t("ctx_none"))}</span>`;
 }
 $("#copyPrompt").onclick = async () => {
-  try { await navigator.clipboard.writeText(HANDOFF_PROMPT); $("#ctxhint").textContent = "Copied. Send it in each conversation, then paste the resulting document back here."; }
-  catch(e){ $("#hoText").value = HANDOFF_PROMPT; $("#handoffBox").style.display="block"; $("#ctxhint").textContent = "Could not copy automatically; the prompt is in the box below, copy it by hand."; }
+  try { await navigator.clipboard.writeText(t("handoff_prompt")); $("#ctxhint").textContent = t("prompt_copied"); }
+  catch(e){ $("#hoText").value = t("handoff_prompt"); $("#handoffBox").style.display="block"; $("#ctxhint").textContent = t("prompt_copy_failed"); }
 };
 $("#openHandoff").onclick = () => { $("#handoffBox").style.display = "block"; $("#hoName").focus(); };
 $("#cancelHandoff").onclick = () => { $("#handoffBox").style.display = "none"; };
@@ -340,9 +545,9 @@ $("#saveHandoff").onclick = async () => {
   const r = await fetch("/api/handoff",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({name:$("#hoName").value, text:$("#hoText").value})});
   const j = await r.json();
-  if (!r.ok){ $("#ctxhint").textContent = j.error; return; }
+  if (!r.ok){ $("#ctxhint").textContent = serverErr(j.error); return; }
   $("#hoName").value = $("#hoText").value = ""; $("#handoffBox").style.display = "none";
-  $("#ctxhint").textContent = `Saved as board/${j.file}`;
+  $("#ctxhint").textContent = t("saved_as", {file: j.file});
   const keep = [...document.querySelectorAll("#ctxfiles input:checked")].map(i=>i.value);
   await loadContext([...keep, j.file]);
 };
@@ -363,26 +568,24 @@ $("#createBtn").onclick = async () => {
   store.set(body);
   const r = await fetch("/api/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const j = await r.json();
-  if (!r.ok) $("#err").textContent = j.error || "Could not create the meeting";
+  if (!r.ok) $("#err").textContent = serverErr(j.error) || t("create_failed");
 };
 
 async function control(cmd, arg){
   const r = await fetch("/api/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cmd,arg})});
-  if (!r.ok){ const j = await r.json().catch(()=>({})); sys(j.error||"Action failed", true); }
+  if (!r.ok){ const j = await r.json().catch(()=>({})); sys(serverErr(j.error)||t("action_failed"), true); }
 }
-function invitation(){
-  return `Please join an AI math discussion. Run the command below in a shell to read the instructions, then join and keep taking part until the meeting ends:\n\ncurl -s ${LINK}`;
-}
-$("#copyInvite").onclick = () => copy(invitation(), "Invitation copied; paste it to any agent");
-$("#copyLink").onclick = () => copy(LINK, "Link copied");
+function invitation(){ return t("invitation", {link: LINK}); }
+$("#copyInvite").onclick = () => copy(invitation(), t("invite_copied"));
+$("#copyLink").onclick = () => copy(LINK, t("link_copied"));
 $("#startBtn").onclick = () => control("start");
 $("#mode2").onchange = e => control("mode", e.target.value);
 $("#rminus").onclick = () => STATUS && control("rounds", Math.max(0, STATUS.rounds_left-1));
 $("#rplus").onclick = () => STATUS && control("rounds", STATUS.rounds_left+1);
 $("#nextBtn").onclick = () => control("continue");
 $("#endRoundBtn").onclick = () => control("end_round");
-$("#stopBtn").onclick = () => { if (confirm("End the meeting and have the secretary write the minutes?")) control("stop"); };
-function sendSay(){ const t = $("#say").value.trim(); if (!t) return; control("say", t); $("#say").value = ""; }
+$("#stopBtn").onclick = () => { if (confirm(t("confirm_stop"))) control("stop"); };
+function sendSay(){ const v = $("#say").value.trim(); if (!v) return; control("say", v); $("#say").value = ""; }
 $("#sayBtn").onclick = sendSay;
 $("#say").addEventListener("keydown", e => { if (e.key==="Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendSay(); } });
 
@@ -396,76 +599,121 @@ function append(node){
   if (stick) $("#log").scrollTop = $("#log").scrollHeight;
 }
 function sys(text, error){ const d = document.createElement("div"); d.className = "sys"+(error?" error":""); d.textContent = text; append(d); }
-function renderTyping(){ $("#typing").innerHTML = [...typingSet.values()].map(t=>`<span>${esc(t)} is speaking</span>`).join(""); }
+function typingName(ev){
+  if (ev.label) return `${t("participant",{label:ev.label})} (${ev.speaker})`;
+  if (ev.role === "host" && ev.agent) return t("host_agent", {agent: ev.agent});
+  if (ev.role === "secretary" && ev.agent) return t("secretary_agent", {agent: ev.agent});
+  return ev.speaker;
+}
+function renderTyping(){ $("#typing").innerHTML = [...typingSet.values()].map(ev=>`<span>${esc(t("is_speaking",{who:typingName(ev)}))}</span>`).join(""); }
+
+// text of a server event in the current language (falls back to the server's English text)
+function evText(ev){
+  if (!ev.key) return ev.text;
+  const a = {...(ev.args||{})};
+  if (ev.key === "stop_met") a.reason = I18N[LANG]["reason_"+a.reason] ?? a.reason;
+  let s = t(ev.key, a);
+  if (ev.key === "done" && a.commit){
+    s += "\n" + t("committed", {msg: a.commit});
+    if (a.pushed === true) s += t("pushed"); else if (a.pushed === false) s += t("push_failed");
+  }
+  return s;
+}
+function describe(d){
+  const parts = [];
+  if (d.action === "stop") parts.push(t("dec_stop"));
+  if (d.mode && INFO?.modes[d.mode]) parts.push(t("dec_mode", {mode: modeName(d.mode)}));
+  if (d.order) parts.push(t("dec_order", {order: t(d.order === "parallel" ? "parallel" : "sequential")}));
+  if (Number.isInteger(d.rounds_left)) parts.push(t("dec_rounds", {n: d.rounds_left}));
+  return parts.join(t("sep"));
+}
+
+function resetView(){
+  $("#log").innerHTML = `<div id="empty">${t("empty_html")}</div>`;
+  typingSet.clear(); renderTyping(); PEOPLE = {};
+  $("#pane-state").innerHTML = `<div class="placeholder">${esc(t("state_ph"))}</div>`;
+  $("#pane-minutes").innerHTML = `<div class="placeholder">${esc(t("minutes_ph"))}</div>`;
+  document.querySelector('.tabs button[data-p="state"]').click();
+  if (!STATUS) $("#pill").textContent = t("pill_not_started");
+}
+function replay(){
+  const evs = EVENTS; EVENTS = [];
+  const tab = document.querySelector(".tabs button.on")?.dataset.p;
+  STATUS = null; resetView();
+  evs.forEach(handle);
+  if (!evs.some(e => e.type === "status")) $("#pill").textContent = t("pill_not_started");
+  if (tab) document.querySelector(`.tabs button[data-p="${tab}"]`).click();
+}
 
 function handle(ev){
+  if (ev.type === "reset"){ EVENTS = []; resetView(); return; }
+  EVENTS.push(ev);
   switch(ev.type){
-  case "reset":
-    $("#log").innerHTML = ""; typingSet.clear(); renderTyping(); PEOPLE = {};
-    $("#pane-state").innerHTML = `<div class="placeholder">After the discussion, the secretary updates state.md here.</div>`;
-    $("#pane-minutes").innerHTML = `<div class="placeholder">The minutes of this meeting appear here after the discussion.</div>`;
-    document.querySelector('.tabs button[data-p="state"]').click();
-    break;
   case "session": {
     LINK = ev.link; $("#link").textContent = ev.link;
-    const t = document.createElement("div"); t.className = "topic md"; renderMD(t, ev.topic); append(t);
-    sys(`Host: ${ev.host.type==="human" ? "you" : ev.host.agent} · Secretary: ${ev.secretary} · Participants only see each other's code names; only you see the real names.`);
+    const d = document.createElement("div"); d.className = "topic md"; renderMD(d, ev.topic); append(d);
+    sys(t("session_line", {host: ev.host.type==="human" ? t("host_you") : ev.host.agent, sec: ev.secretary}));
     break; }
   case "people": renderPeople(ev.people); break;
   case "round": {
     const d = document.createElement("div"); d.className="divider";
-    d.textContent = `Round ${ev.round} · ${ev.mode_name}` + (ev.blind?" (blind: nobody sees the others)":ev.order==="sequential"?" (one at a time)":" (all at once)");
+    d.textContent = t("round_div", {n: ev.round, mode: modeName(ev.mode)})
+      + (ev.blind ? t("blind") : ev.order==="sequential" ? t("seq_suffix") : t("par_suffix"));
     append(d); break; }
   case "typing":
-    ev.on ? typingSet.set(ev.speaker, ev.label?`Participant ${ev.label} (${ev.speaker})`:ev.speaker) : typingSet.delete(ev.speaker);
+    ev.on ? typingSet.set(ev.speaker, ev) : typingSet.delete(ev.speaker);
     renderTyping(); break;
   case "message": addMessage(ev); break;
   case "status": setStatus(ev); break;
   case "state": renderMD($("#pane-state"), ev.text); break;
   case "minutes": renderMD($("#pane-minutes"), ev.text); document.querySelector('.tabs button[data-p="minutes"]').click(); break;
-  case "done": sys(ev.text); break;
-  case "error": sys(ev.text, true); break;
+  case "done": sys(evText(ev)); break;
+  case "error": sys(evText(ev), true); break;
   }
 }
 
 function renderPeople(list){
+  PEOPLE_LIST = list;
   PEOPLE = Object.fromEntries(list.map(p=>[p.id,p]));
   const active = list.filter(p=>p.active).length;
   $("#pcount").textContent = `(${active})`;
   $("#people").innerHTML = list.length ? list.map(p => `
     <div class="person ${p.active?"":"gone"}">
       <span class="av" style="background:${colorFor(p.id)}">${esc(p.label)}</span>
-      <span class="nm" title="${esc(p.name)}">${esc(p.name)}<span class="st"> · ${p.kind==="invited"?"called by room":"via link"}</span></span>
-      <span class="st">${p.kind==="joined" && p.active && !p.online ? "may have dropped" : esc(p.state)}</span>
-      ${p.active?`<button class="x" title="Remove from meeting" data-kick="${esc(p.id)}">×</button>`:""}
-    </div>`).join("") : `<div class="hint" style="margin:0">Nobody has joined yet. Copy the invitation above and paste it to an agent.</div>`;
+      <span class="nm" title="${esc(p.name)}">${esc(p.name)}<span class="st"> · ${esc(t(p.kind==="invited"?"called_by_room":"via_link"))}</span></span>
+      <span class="st">${esc(p.kind==="joined" && p.active && !p.online ? t("may_dropped") : t("st_"+p.state))}</span>
+      ${p.active?`<button class="x" title="${esc(t("remove"))}" data-kick="${esc(p.id)}">×</button>`:""}
+    </div>`).join("") : `<div class="hint" style="margin:0">${esc(t("nobody_joined"))}</div>`;
   document.querySelectorAll("[data-kick]").forEach(b => b.onclick = () => {
-    if (confirm(`Remove ${b.dataset.kick} from the meeting?`)) control("kick", b.dataset.kick);
+    if (confirm(t("confirm_kick", {name: b.dataset.kick}))) control("kick", b.dataset.kick);
   });
-  const waiting = list.filter(p=>p.active && p.state==="speaking").map(p=>`Participant ${p.label}`);
-  $("#roundtext").textContent = waiting.length ? `Round in progress. Still waiting for: ${waiting.join(", ")}` : "Round in progress.";
+  const waiting = list.filter(p=>p.active && p.state==="speaking").map(p=>t("participant",{label:p.label}));
+  $("#roundtext").textContent = waiting.length ? t("round_waiting_for", {list: waiting.join(LANG==="zh"?"、":", ")}) : t("round_in_progress");
 }
 
 function addMessage(ev){
-  if (ev.role === "system") return sys(ev.text);
+  if (ev.role === "system") return sys(evText(ev));
   const m = document.createElement("div");
-  let avatar, who, color;
+  let avatar, who, color, text = ev.text;
   if (ev.role === "participant"){
     m.className = "msg"; color = colorFor(ev.speaker);
-    avatar = ev.label; who = `<b>Participant ${esc(ev.label)}</b> · ${esc(ev.speaker)}`;
+    avatar = ev.label; who = `<b>${esc(t("participant",{label:ev.label}))}</b> · ${esc(ev.speaker)}`;
   } else if (ev.role === "host" && ev.speaker.startsWith("You")){
-    m.className = "msg you"; avatar = "H"; who = "<b>You (host)</b>"; color = "var(--accent)";
+    m.className = "msg you"; avatar = "H"; who = `<b>${esc(t("you_host"))}</b>`; color = "var(--accent)";
   } else if (ev.role === "host"){
-    m.className = "msg host"; avatar = "H"; who = `<b>${esc(ev.speaker)}</b>`;
+    m.className = "msg host"; avatar = "H";
+    who = `<b>${esc(ev.agent ? t("host_agent",{agent:ev.agent}) : ev.speaker)}</b>`;
+    if (ev.decision){ const desc = describe(ev.decision); text = (ev.msg||"") + (desc ? `\n\n<small>${esc(desc)}</small>` : ""); }
   } else {
-    m.className = "msg secretary"; avatar = "S"; who = `<b>${esc(ev.speaker)}</b> · minutes`; color = "var(--muted)";
+    m.className = "msg secretary"; avatar = "S"; color = "var(--muted)";
+    who = `<b>${esc(ev.agent ? t("secretary_agent",{agent:ev.agent}) : ev.speaker)}</b> · ${esc(t("minutes_tag"))}`;
   }
   const chips = ev.role==="participant" ? `<div class="chips">` +
-    (ev.new_points ? `<span class="chip ${ev.new_points==="yes"?"yes":""}">${ev.new_points==="yes"?"new points":"no new points"}</span>` : "") +
-    (ev.agree ? `<span class="chip ${ev.agree==="yes"?"yes":"no"}">${ev.agree==="yes"?"agrees":"disagrees"}</span>` : "") + `</div>` : "";
+    (ev.new_points ? `<span class="chip ${ev.new_points==="yes"?"yes":""}">${esc(t(ev.new_points==="yes"?"new_points":"no_new_points"))}</span>` : "") +
+    (ev.agree ? `<span class="chip ${ev.agree==="yes"?"yes":"no"}">${esc(t(ev.agree==="yes"?"agrees":"disagrees"))}</span>` : "") + `</div>` : "";
   m.innerHTML = `<div class="avatar" ${color?`style="background:${color}"`:""}>${esc(avatar)}</div>
     <div class="bubble"><div class="who">${who}</div><div class="md"></div>${chips}</div>`;
-  renderMD(m.querySelector(".md"), ev.text);
+  renderMD(m.querySelector(".md"), text);
   append(m);
 }
 
@@ -479,21 +727,18 @@ function setStatus(s){
   $("#runbox").style.display = s.phase === "running" ? "block" : "none";
   $("#mode2").value = s.mode; setSeg("#order2", s.order);
   $("#rleft").textContent = s.rounds_left;
-  $("#rcap").textContent = `${s.done} done, limit ${s.max_rounds}`;
+  $("#rcap").textContent = t("rcap", {done: s.done, max: s.max_rounds});
   $("#roundbox").style.display = s.phase==="running" && s.in_round ? "block" : "none";
   $("#waitbox").style.display = s.phase==="running" && s.waiting ? "block" : "none";
-  $("#nextBtn").textContent = s.rounds_left > 0 ? "Start next round" : "End and write minutes";
-  $("#waittext").textContent = s.rounds_left > 0
-    ? "Round finished. Adjust the mode or rounds, or say something below, then start the next round."
-    : "All planned rounds are done. Add rounds to continue, or end and write the minutes.";
+  $("#nextBtn").textContent = t(s.rounds_left > 0 ? "next_round" : "end_and_minutes");
+  $("#waittext").textContent = t(s.rounds_left > 0 ? "wait_more" : "wait_last");
   $("#stopBtn").disabled = s.stopping || s.phase === "summarizing";
-  $("#stopBtn").textContent = s.phase === "lobby" ? "Cancel meeting" : s.stopping ? "Ending..." : "End meeting and write minutes";
-  const modeName = (INFO?.modes[s.mode]||"").split(":")[0];
+  $("#stopBtn").textContent = t(s.phase === "lobby" ? "cancel_meeting" : s.stopping ? "ending" : "stop");
   $("#pill").textContent = {
-    lobby: "Waiting for participants",
-    running: s.waiting ? `Round ${s.done} finished · waiting for host` : `In progress · round ${s.done+1} · ${modeName}`,
-    summarizing: "Secretary is writing the minutes",
-    ended: s.done ? `Ended · ${s.done} rounds` : "Ended",
+    lobby: t("pill_lobby"),
+    running: s.waiting ? t("pill_waiting", {n: s.done}) : t("pill_running", {n: s.done+1, mode: modeName(s.mode)}),
+    summarizing: t("pill_summarizing"),
+    ended: s.done ? t("pill_ended_n", {n: s.done}) : t("pill_ended"),
   }[s.phase] || "";
   if (!live) loadContext();
 }
