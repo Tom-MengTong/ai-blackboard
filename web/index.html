@@ -310,7 +310,7 @@ en: {
   host_turn: "I also speak once every round (the next round waits for me)",
   order_hint: "One at a time: each participant sees what the earlier ones said this round. All at once: everyone answers in parallel.",
   skip_turn: "Skip my turn this round",
-  host_owed: "Round finished. It is your turn: say something in the box below (or skip) before the next round.",
+  host_owed: "Round finished. It is your turn: say something in the box below, or skip. The next round then starts by itself.",
   host_owed_last: "All planned rounds are done. It is your turn: say something in the box below (or skip), then end the discussion.",
   sec_placeholder: "Choose a secretary...",
   stop_suggest: "Stop condition met: {reason}. You can end the discussion now or keep going.",
@@ -437,7 +437,7 @@ zh: {
   host_turn: "每轮我也发言一次（我发言后才进入下一轮）",
   order_hint: "依次发言：每人能看到本轮前面的人说了什么。同时发言：所有人同时作答。",
   skip_turn: "本轮跳过我的发言",
-  host_owed: "本轮结束，轮到你发言：在下方输入框说几句（或跳过）后，才能开始下一轮。",
+  host_owed: "本轮结束，轮到你发言：在下方输入框说几句，或者跳过。之后会自动开始下一轮。",
   host_owed_last: "计划的轮数已全部完成。轮到你发言：在下方输入框说几句（或跳过），然后结束讨论。",
   sec_placeholder: "请选择书记员……",
   stop_suggest: "满足结束条件：{reason}。可以现在结束讨论，也可以继续。",
@@ -978,8 +978,9 @@ function setStatus(s){
   $("#waitbox").style.display = s.phase==="running" && s.waiting ? "block" : "none";
   $("#nextBtn").textContent = t(s.rounds_left > 0 ? "next_round" : "end_and_minutes");
   $("#nextBtn").disabled = !!s.host_owed;
+  $("#nextBtn").style.display = s.host_owed && s.rounds_left > 0 ? "none" : "block";
   $("#skipTurnBtn").style.display = s.host_owed ? "block" : "none";
-  $("#closingBtn").style.display = s.waiting && !s.closing_round ? "block" : "none";
+  $("#closingBtn").style.display = s.waiting && s.rounds_left === 0 && !s.closing_round ? "block" : "none";
   $("#closingBtn").title = t("closing_hint");
   $("#waittext").textContent = s.host_owed ? t(s.rounds_left > 0 ? "host_owed" : "host_owed_last")
     : t(s.rounds_left > 0 ? "wait_more" : "wait_last");

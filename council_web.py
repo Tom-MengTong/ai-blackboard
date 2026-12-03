@@ -373,11 +373,11 @@ class Meeting(threading.Thread):
                     self.cur.append(entry)          # the next speakers' prompts include it
                 else:
                     s["host_msgs"].append(arg)      # recorded at the start of the next round
-                s["host_owed"] = False
                 self.publish(entry)
                 HUB.emit(type="message", role="host", speaker="You (host)", text=arg)
+                self.host_turn_done()
             elif cmd == "skip_turn":
-                s["host_owed"] = False
+                self.host_turn_done()
             elif cmd == "mode" and arg in C.MODES:
                 if arg != s["mode"]:
                     s["mode"], s["mode_round"] = arg, 0
@@ -435,6 +435,14 @@ class Meeting(threading.Thread):
                 return False, "Invalid action"
             self.emit_status()
             return True, ""
+
+    def host_turn_done(self):
+        """The host spoke (or skipped) in its turn: go straight on to the next round if one is planned."""
+        s = self.state
+        if s["host_owed"]:
+            s["host_owed"] = False
+            if self.waiting and s["rounds_left"] > 0:
+                self.resume.set()
 
     # ---------------- main flow ----------------
     def run(self):
