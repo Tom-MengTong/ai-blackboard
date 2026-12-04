@@ -178,10 +178,12 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
 
       <label for="host" data-i18n="host">Host</label><select id="host"></select>
       <label class="check plain"><input type="checkbox" id="host_turn"><span data-i18n="host_turn">I also speak once every round</span></label>
+      <label class="check plain"><input type="checkbox" id="auto"><span data-i18n="auto">Fully automatic</span></label>
+      <div class="hint" data-i18n="auto_hint"></div>
       <label for="mode" data-i18n="opening_mode">Opening mode</label>
       <select id="mode"></select>
       <div class="row">
-        <div><label for="rounds" data-i18n="planned_rounds">Planned rounds</label><input id="rounds" type="number" min="1" max="20" value="3"></div>
+        <div><label for="rounds" data-i18n="planned_rounds">Planned rounds</label><input id="rounds" type="number" min="1" max="100" value="3"></div>
         <div><label for="round_timeout" data-i18n="turn_time">Time per turn (seconds)</label><input id="round_timeout" type="number" min="60" max="3600" step="60" value="600"></div>
       </div>
       <label for="max_words" data-i18n="max_words">Max words per message</label>
@@ -237,6 +239,7 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
         <label data-i18n="rounds_left">Rounds left</label>
         <div class="stepper"><button id="rminus">−</button><b id="rleft">0</b><button id="rplus">+</button><span class="hint" id="rcap" style="margin:0"></span></div>
         <div class="hint" id="tlimit"></div>
+        <div class="box" id="autonote" style="display:none"><p data-i18n="auto_running" style="margin:0"></p></div>
         <div id="roundbox" class="box" style="display:none">
           <p id="roundtext"></p>
           <button class="btn" id="endRoundBtn" style="width:100%" data-i18n="end_round">End this round (stop waiting)</button>
@@ -318,6 +321,13 @@ en: {
   max_words: "Max words per message", order: "Speaking order", parallel: "All at once", sequential: "One at a time",
   stop_when: "Suggest ending when (an AI host, or no pause between rounds, ends automatically)",
   host_turn: "I also speak once every round (the next round waits for me)",
+  auto: "Fully automatic (no clicks needed after Start)",
+  auto_hint: "Rounds run back to back; when they are done (or the stop condition is met), there is one closing round, the first participant who spoke writes the minutes, additions are worked in, and the meeting ends by itself. You can still step in at any time.",
+  auto_secretary: "Fully automatic mode: {name} writes the minutes.",
+  auto_no_secretary: "Fully automatic mode: nobody is left who can write the minutes.",
+  auto_closing: "Fully automatic mode: one closing round, then the minutes.",
+  auto_nobody: "Nobody spoke in this round, so the discussion ends here.",
+  auto_running: "Fully automatic mode: no action needed. The meeting ends by itself.",
   order_hint: "One at a time: each participant sees what the earlier ones said this round. All at once: everyone answers in parallel.",
   skip_turn: "Skip my turn this round",
   host_owed: "Round finished. It is your turn: say something in the box below, or skip. The next round then starts by itself.",
@@ -453,6 +463,13 @@ zh: {
   max_words: "每条发言字数上限", order: "发言顺序", parallel: "同时发言", sequential: "依次发言",
   stop_when: "满足以下条件时提醒可以结束（AI 主持或每轮不暂停时自动结束）",
   host_turn: "每轮我也发言一次（我发言后才进入下一轮）",
+  auto: "全自动（点开始后无需操作）",
+  auto_hint: "各轮连续进行；轮次跑完（或满足停止条件）后自动开一轮收束，由第一个发言的参会者写纪要，补充意见自动处理，会议自动结束。你随时可以手动介入。",
+  auto_secretary: "全自动模式：由 {name} 写纪要。",
+  auto_no_secretary: "全自动模式：没有可以写纪要的参会者了。",
+  auto_closing: "全自动模式：开一轮收束，然后写纪要。",
+  auto_nobody: "本轮没有人发言，讨论到此结束。",
+  auto_running: "全自动模式：无需操作，会议会自动结束。",
   order_hint: "依次发言：每人能看到本轮前面的人说了什么。同时发言：所有人同时作答。",
   skip_turn: "本轮跳过我的发言",
   host_owed: "本轮结束，轮到你发言：在下方输入框说几句，或者跳过。之后会自动开始下一轮。",
@@ -686,6 +703,7 @@ async function init(){
   for (const k of ["topic","host","mode","rounds","max_words","round_timeout"]) if (saved[k]!=null) $("#"+k).value = saved[k];
   $("#rules").value = saved.rules != null && !OLD_RULES.includes(saved.rules.trim()) ? saved.rules : t("rules_default");
   if (saved.host_turn) $("#host_turn").checked = true;
+  if (saved.auto) $("#auto").checked = true;
   syncHostTurn();
   await loadSessions();
   await loadContext(saved.context_files);
@@ -697,8 +715,13 @@ function setSeg(sel, v){ document.querySelectorAll(sel+" button").forEach(b=>b.c
 function segVal(sel){ return document.querySelector(sel+" button.on").dataset.v; }
 document.querySelectorAll("#lang button").forEach(b=>b.onclick=()=>setLang(b.dataset.v));
 document.querySelectorAll("#order1 button").forEach(b=>b.onclick=()=>setSeg("#order1",b.dataset.v));
-function syncHostTurn(){ const human = $("#host").value === "human"; $("#host_turn").disabled = !human; if (!human) $("#host_turn").checked = false; }
+function syncHostTurn(){
+  const human = $("#host").value === "human", auto = $("#auto").checked;
+  $("#host_turn").disabled = !human || auto; if (!human || auto) $("#host_turn").checked = false;
+  $("#pause").disabled = auto; if (auto) $("#pause").checked = false;
+}
 $("#host").addEventListener("change", syncHostTurn);
+$("#auto").addEventListener("change", () => { if (!$("#auto").checked) $("#pause").checked = true; syncHostTurn(); });
 document.querySelectorAll("#order2 button").forEach(b=>b.onclick=()=>control("order", b.dataset.v));
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));
@@ -779,7 +802,7 @@ $("#createBtn").onclick = async () => {
     invited: [...document.querySelectorAll("#invited input:checked")].map(i=>i.value),
     host: $("#host").value, mode: $("#mode").value,
     rounds: +$("#rounds").value, max_words: +$("#max_words").value, round_timeout: +$("#round_timeout").value,
-    host_turn: $("#host_turn").checked,
+    host_turn: $("#host_turn").checked, auto: $("#auto").checked,
     stop_when: [$("#stop_consensus").checked&&"consensus", $("#stop_nonew").checked&&"no_new_points"].filter(Boolean),
     pause_after_each_round: $("#pause").checked, push: $("#push").checked,
   };
@@ -1056,6 +1079,7 @@ function setStatus(s){
   $("#mode2").value = s.mode; setSeg("#order2", s.order);
   $("#rleft").textContent = s.rounds_left;
   $("#rcap").textContent = t("rcap", {done: s.done, max: s.max_rounds});
+  $("#autonote").style.display = s.auto && s.phase !== "lobby" ? "block" : "none";
   if (s.round_timeout) $("#tlimit").textContent = t("turn_limit_now", {t: mmss(s.round_timeout)});
   $("#roundbox").style.display = s.phase==="running" && s.in_round ? "block" : "none";
   $("#waitbox").style.display = s.phase==="running" && s.waiting ? "block" : "none";

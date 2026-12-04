@@ -62,7 +62,7 @@ DEFAULTS = {
     "secretary": "claude",
     "mode": "cross_review",
     "rounds": 3,
-    "max_rounds": 8,
+    "max_rounds": 100,
     "order": "parallel",
     "max_words": 1000,
     "stop_when": ["consensus", "no_new_points"],

@@ -141,6 +141,10 @@ class Meeting(threading.Thread):
         self.sec_choice, self.sec_evt = None, threading.Event()
         self.revising = False
         self.closing_round = False   # the host asked for one last converge round before the minutes
+        self.auto_tried = set()       # fully automatic mode: secretaries already tried
+        self.auto_last = None         # ... the one that wrote the current minutes
+        self.auto_revised = False     # ... the minutes were already revised once
+        self.auto_rev_tried = False   # ... the revision was already offered to that secretary
         self.minutes = None      # {"text", "state", "commit", "secretary"} once written
         self.additions = []      # [{"id", "label", "name", "text"}] during review
         self.review_action = None
@@ -237,6 +241,7 @@ class Meeting(threading.Thread):
                  stopping=self.stop_requested, host_owed=s["host_owed"],
                  host_turn=self.cfg.get("host_turn", False), revising=self.revising,
                  closing_round=self.closing_round, round_timeout=self.cfg["round_timeout"],
+                 auto=bool(self.cfg.get("auto")),
                  secretary_options=self.secretary_options() if self.phase == "choosing" else None,
                  review=review, running=self.phase in ("lobby", "running") + CLOSING)
 
@@ -552,6 +557,10 @@ class Meeting(threading.Thread):
                              text=(msg or "") + (f"\n\n<small>{desc}</small>" if desc else ""),
                              msg=msg or "", decision={k: d.get(k) for k in ("action", "mode", "order", "rounds_left")})
                 self.emit_status()
+            elif cfg.get("auto") and not last:
+                HUB.emit(type="message", role="system", speaker="system",
+                         text="Nobody spoke in this round, so the discussion ends here.", key="auto_nobody")
+                break
             elif cfg["pause_after_each_round"] or not last or s["host_owed"]:
                 self.resume.clear()
                 self.waiting = True
@@ -559,6 +568,17 @@ class Meeting(threading.Thread):
                 self.resume.wait()
                 self.waiting = False
                 self.emit_status()
+
+        if cfg.get("auto") and not self.stop_requested and not self.closing_round \
+                and s["done"] < cfg["max_rounds"] and any(e["speaker"] != "HOST" for e in self.entries):
+            with self.cond:
+                s["mode"], s["mode_round"], s["rounds_left"] = "converge", 0, 1
+                self.closing_round = True
+            HUB.emit(type="message", role="system", speaker="system",
+                     text="Fully automatic mode: one closing round, then the minutes.", key="auto_closing")
+            self.emit_status()
+            if self.round():
+                self.save_transcript()
 
         with self.cond:
             s["host_owed"] = False
@@ -576,6 +596,27 @@ class Meeting(threading.Thread):
         self.closing()
 
     # ---------------- closing: minutes -> everyone confirms and leaves -> host ends ----------------
+    def auto_secretary(self, revising):
+        """Fully automatic mode: the secretary is whoever spoke first (the next one if that fails).
+        A revision goes back to the secretary who wrote the minutes."""
+        if revising and self.auto_last and not self.auto_rev_tried:
+            self.auto_rev_tried = True
+            return self.auto_last
+        usable = {o["id"] for o in self.secretary_options() if o["kind"] == "participant" or o.get("available")}
+        first = []
+        for e in self.entries:
+            if e["speaker"] != "HOST" and e["speaker"] not in first:
+                first.append(e["speaker"])
+        for pid in first:
+            p = self.participants.get(pid)
+            if not p:
+                continue
+            choice = f"p:{pid}" if p.kind == "joined" else f"a:{p.name}"
+            if choice in usable and choice not in self.auto_tried:
+                self.auto_tried.add(choice)
+                return choice
+        return "skip"
+
     def choose_secretary(self, revising=False):
         """Wait for the host's choice: "p:<id>", "a:<name>", or "skip" (None when cancelling a revision)."""
         with self.cond:
@@ -583,6 +624,19 @@ class Meeting(threading.Thread):
             self.sec_evt.clear()
             self.cond.notify_all()
         self.emit_status()
+        if self.cfg.get("auto"):
+            choice = self.auto_secretary(revising)
+            if choice != "skip":
+                self.auto_last = choice
+                kind, _, name = choice.partition(":")
+                who = self.participants[name].name if kind == "p" else name
+                HUB.emit(type="message", role="system", speaker="system",
+                         text=f"Fully automatic mode: {who} writes the minutes.",
+                         key="auto_secretary", args={"name": who})
+            else:
+                HUB.emit(type="message", role="system", speaker="system",
+                         text="Fully automatic mode: nobody is left who can write the minutes.", key="auto_no_secretary")
+            return None if (revising and choice == "skip") else choice
         self.sec_evt.wait()
         return None if (revising and self.sec_choice == "skip") else self.sec_choice
 
@@ -682,6 +736,14 @@ class Meeting(threading.Thread):
                         self.emit_status()
                 self.release_if_all_confirmed()
                 action, self.review_action = self.review_action, None
+                if action is None and self.cfg.get("auto") and not any(
+                        p.pending and p.pending["kind"] == "confirm" for p in self.participants.values()):
+                    if not self.additions:
+                        action = "finish"
+                    elif self.minutes and not self.auto_revised:
+                        action, self.auto_revised = "revise", True
+                    else:
+                        action = "append"
                 if action is None:
                     self.cond.wait(timeout=1)
                     continue
@@ -1046,6 +1108,10 @@ def make_config(body, app):
     cfg["pause_after_each_round"] = bool(body.get("pause_after_each_round", True))
     cfg["order"] = body.get("order") if body.get("order") in ("parallel", "sequential") else "sequential"
     cfg["host_turn"] = bool(body.get("host_turn", False)) and body.get("host", "human") == "human"
+    cfg["auto"] = bool(body.get("auto", False))
+    if cfg["auto"]:   # nothing waits for the host
+        cfg["pause_after_each_round"] = False
+        cfg["host_turn"] = False
     host = body.get("host", "human")
     cfg["host"] = {"type": "human"} if host == "human" else {"type": "ai", "agent": host}
     cfg["repo"]["push"] = bool(body.get("push", False))
