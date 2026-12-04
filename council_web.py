@@ -77,7 +77,9 @@ class Participant:
     def public(self):
         return {"id": self.id, "name": self.name, "kind": self.kind, "label": self.label,
                 "state": self.state, "active": self.active, "confirmed": self.confirmed,
-                "online": self.kind == "invited" or time.time() - self.last_seen < POLL_SECONDS + 30}
+                "online": self.kind == "invited" or time.time() - self.last_seen < POLL_SECONDS + 30,
+                "task_started": self.pending.get("started") if self.pending else None,
+                "task_deadline": self.pending.get("deadline") if self.pending else None}
 
 
 BRAND_RE = re.compile(r"claude|anthropic|gpt|openai|codex|chatgpt|gemini|google|bard|llama|meta\b|qwen|deepseek|"
@@ -233,7 +235,7 @@ class Meeting(threading.Thread):
                  max_rounds=self.cfg["max_rounds"], waiting=self.waiting, in_round=self.in_round,
                  stopping=self.stop_requested, host_owed=s["host_owed"],
                  host_turn=self.cfg.get("host_turn", False), revising=self.revising,
-                 closing_round=self.closing_round,
+                 closing_round=self.closing_round, round_timeout=self.cfg["round_timeout"],
                  secretary_options=self.secretary_options() if self.phase == "choosing" else None,
                  review=review, running=self.phase in ("lobby", "running") + CLOSING)
 
@@ -325,13 +327,15 @@ class Meeting(threading.Thread):
     # ---------------- tasks (a turn, writing minutes, confirming them) ----------------
     def start_task(self, p, kind, prompt, rnd=None):
         """Give p an open task; called with self.cond held. Room-called agents answer in a thread."""
+        now = time.time()
         task = {"kind": kind, "round": rnd, "prompt": prompt, "seq": len(self.feed),
-                "deadline": time.time() + self.cfg["round_timeout"]}
+                "started": now, "deadline": now + self.cfg["round_timeout"]}
         p.pending, p.reply, p.state = task, None, TASK_STATE[kind]
         if kind != "confirm":
             HUB.emit(type="typing", speaker=p.id if kind == "turn" else f"Secretary ({p.name})",
                      label=p.label if kind == "turn" else None,
-                     role="secretary" if kind == "secretary" else None, agent=p.name, on=True)
+                     role="secretary" if kind == "secretary" else None, agent=p.name, on=True,
+                     started=task["started"], deadline=task["deadline"])
         if p.kind == "invited":
             def call():
                 if self.mock:
@@ -476,7 +480,9 @@ class Meeting(threading.Thread):
         self.emit_people()
         self.emit_status()
         state_md = self.board / "state.md"
-        if state_md.exists():
+        if not C.uses_shared_state(cfg):
+            HUB.emit(type="state", text="", unused=True)
+        elif state_md.exists():
             HUB.emit(type="state", text=state_md.read_text(encoding="utf-8"))
 
         self.start_evt.wait()
@@ -491,6 +497,8 @@ class Meeting(threading.Thread):
         self.session_dir.mkdir(parents=True, exist_ok=True)
         (self.session_dir / "config.json").write_text(
             json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        if C.uses_shared_state(cfg) and state_md.exists():
+            shutil.copyfile(state_md, self.session_dir / "state_before.md")
         HUB.emit(type="message", role="system", speaker="system",
                  text=f"Records of this meeting are saved in {self.session_dir} "
                       "(transcript.md is updated after every round)",
@@ -597,8 +605,8 @@ class Meeting(threading.Thread):
             json.dumps(self.cfg, ensure_ascii=False, indent=2), encoding="utf-8")
         commit = C.apply_secretary_output(self.cfg, self.board, self.session_dir, raw, legend)
         self.minutes = {"text": (self.session_dir / "minutes.md").read_text(encoding="utf-8"),
-                        "state": (self.board / "state.md").read_text(encoding="utf-8")
-                        if (self.board / "state.md").exists() else "", "commit": commit, "secretary": sec}
+                        "state": (self.session_dir / "state.md").read_text(encoding="utf-8")
+                        if (self.session_dir / "state.md").exists() else "", "commit": commit, "secretary": sec}
         self.emit_minutes(sec)
         return True
 

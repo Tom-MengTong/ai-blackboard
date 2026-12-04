@@ -35,7 +35,11 @@ header h1{font-size:16px;margin:0;font-weight:650;white-space:nowrap}
 #pill{margin-left:auto;font-size:12px;padding:4px 10px;border-radius:99px;background:var(--chip);color:var(--muted);white-space:nowrap}
 #mockbadge{font-size:11px;padding:2px 8px;border-radius:99px;background:var(--warn);color:#fff;display:none}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px;flex:none}
-main{display:grid;grid-template-columns:310px minmax(0,1fr) 340px;height:calc(100% - 52px)}
+main{display:grid;grid-template-columns:var(--lw,310px) minmax(0,1fr) var(--rw,340px);height:calc(100% - 52px);position:relative}
+.gutter{position:absolute;top:0;bottom:0;width:9px;margin-left:-4px;cursor:col-resize;z-index:5}
+.gutter:hover,.gutter.drag{background:linear-gradient(to right,transparent 3px,var(--accent) 3px,var(--accent) 6px,transparent 6px);opacity:.6}
+#gutL{left:var(--lw,310px)}#gutR{left:calc(100% - var(--rw,340px))}
+body.resizing{cursor:col-resize;user-select:none}
 aside,section{min-height:0}
 .side{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px}
 .board{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
@@ -72,8 +76,11 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .people{display:flex;flex-direction:column;gap:4px}
 .person{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px}
 .person .av{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700;flex:none}
-.person .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.person .nm{flex:1;min-width:0;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.person .sub{display:block;font-size:11px;color:var(--muted)}
 .person .st{font-size:11px;color:var(--muted);white-space:nowrap}
+.person .tm{font-variant-numeric:tabular-nums}
+.person .tm.late{color:var(--warn)}
 .person.gone{opacity:.45}
 .person .x{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:14px;padding:0 2px}
 .person .mv{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:11px;padding:0 1px;line-height:1}
@@ -122,10 +129,11 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .pane .placeholder{color:var(--muted);font-size:13px}
 .box{margin-top:14px;padding:12px;border-radius:10px;background:var(--you)}
 .box p{margin:0 0 8px;font-size:13px}
-@media (max-width:1100px){main{grid-template-columns:290px minmax(0,1fr)}.board{display:none}}
+@media (max-width:1100px){main{grid-template-columns:var(--lw,290px) minmax(0,1fr)}.board,#gutR{display:none}}
 @media (max-width:760px){
   main{display:block;height:auto}
   .side{border-right:0;border-bottom:1px solid var(--line)}
+  .gutter{display:none}
   .chat{height:80vh}
   #log{padding:16px}
 }
@@ -228,6 +236,7 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
         <div class="seg" id="order2"><button data-v="sequential" data-i18n="sequential">One at a time</button><button data-v="parallel" data-i18n="parallel">All at once</button></div>
         <label data-i18n="rounds_left">Rounds left</label>
         <div class="stepper"><button id="rminus">−</button><b id="rleft">0</b><button id="rplus">+</button><span class="hint" id="rcap" style="margin:0"></span></div>
+        <div class="hint" id="tlimit"></div>
         <div id="roundbox" class="box" style="display:none">
           <p id="roundtext"></p>
           <button class="btn" id="endRoundBtn" style="width:100%" data-i18n="end_round">End this round (stop waiting)</button>
@@ -273,6 +282,7 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
     <div class="pane on md" id="pane-state"></div>
     <div class="pane md" id="pane-minutes"></div>
   </aside>
+<div class="gutter" id="gutL" title=""></div><div class="gutter" id="gutR" title=""></div>
 </main>
 
 <script>
@@ -363,6 +373,8 @@ en: {
   say_ph: "Speak as the host (Enter to send, Shift+Enter for a new line)", send: "Send",
   tab_state: "State", tab_minutes: "Minutes",
   state_ph: "After the discussion, the secretary updates state.md here.",
+  state_unused: "This meeting does not use the shared research state (board/state.md). After the discussion, the secretary writes a fresh state for this meeting into its folder, and the shared one stays as it is.",
+  ctx_state: "state.md (shared research state)",
   minutes_ph: "The minutes of this meeting appear here after the discussion.",
   copied: "Copied", copy_this: "Copy this:", repo: "Repo: {repo}", cmd_missing: "command not found on this computer",
   me_human: "Me (human)", ai_x: "AI: {name}",
@@ -384,6 +396,9 @@ en: {
   you_host: "You (host)", host_agent: "Host ({agent})", secretary_agent: "Secretary ({agent})", minutes_tag: "minutes",
   new_points: "new points", no_new_points: "no new points", agrees: "agrees", disagrees: "disagrees",
   rcap: "{done} done, limit {max}",
+  timer: "{used} / {limit}",
+  drag_resize: "Drag to resize. Double-click to reset.",
+  turn_limit_now: "Time limit per turn: {t} (min:sec). Whoever misses it counts as absent for that round.",
   wait_more: "Round finished. Adjust the mode or rounds, or say something below, then start the next round.",
   wait_last: "All planned rounds are done. Add rounds to continue, or end the discussion.",
   pill_not_started: "Not started", pill_lobby: "Waiting for participants",
@@ -493,6 +508,8 @@ zh: {
   say_ph: "以主持人身份发言（Enter 发送，Shift+Enter 换行）", send: "发送",
   tab_state: "状态", tab_minutes: "纪要",
   state_ph: "讨论结束后，书记员会在这里更新 state.md。",
+  state_unused: "本次会议没有使用共享研究状态（board/state.md）。讨论结束后，书记员会为本次会议单独写一份状态，存在本次会议的文件夹里，共享的那份保持不变。",
+  ctx_state: "state.md（共享研究状态）",
   minutes_ph: "讨论结束后，本次会议纪要会显示在这里。",
   copied: "已复制", copy_this: "请手动复制：", repo: "仓库：{repo}", cmd_missing: "本机找不到该命令",
   me_human: "我（人类）", ai_x: "AI：{name}",
@@ -514,6 +531,9 @@ zh: {
   you_host: "你（主持人）", host_agent: "主持人（{agent}）", secretary_agent: "书记员（{agent}）", minutes_tag: "纪要",
   new_points: "有新观点", no_new_points: "无新观点", agrees: "同意", disagrees: "不同意",
   rcap: "已完成 {done} 轮，上限 {max}",
+  timer: "{used} / {limit}",
+  drag_resize: "拖动调整宽度，双击恢复默认",
+  turn_limit_now: "每次发言限时 {t}（分:秒），超时算本轮缺席。",
   wait_more: "本轮结束。可以调整模式或轮数，或在下方发言，然后开始下一轮。",
   wait_last: "计划的轮数已全部完成。增加轮数可继续，或结束讨论。",
   pill_not_started: "未开始", pill_lobby: "等待参会者",
@@ -669,6 +689,7 @@ async function init(){
   syncHostTurn();
   await loadSessions();
   await loadContext(saved.context_files);
+  syncStateBox();
   connect();
 }
 
@@ -706,14 +727,19 @@ $("#cont").onchange = async () => {
   else if (!CONT && topic && topic === AUTO_TOPIC) { $("#topic").value = ""; AUTO_TOPIC = null; }
   $("#conthint").textContent = CONT ? t("cont_hint") : "";
   await loadContext();
+  syncStateBox();
 };
+function syncStateBox(){
+  const b = document.querySelector('#ctxfiles input[value="state.md"]');
+  if (b) b.checked = !!CONT;
+}
 
 async function loadContext(selected){
   const j = await (await fetch("/api/context")).json();
   const shown = new Set([...document.querySelectorAll("#ctxfiles input")].map(i=>i.value));
   if (!selected && shown.size)
     selected = [...document.querySelectorAll("#ctxfiles input:checked")].map(i=>i.value);
-  const files = j.files.map(f => ({path: f.path, label: f.path, def: true}));
+  const files = j.files.map(f => ({path: f.path, label: f.path === "state.md" ? t("ctx_state") : f.path, def: true}));
   if (CONT){
     const base = `sessions/${CONT.id}/`;
     if (CONT.minutes) files.push({path: base+"minutes.md", label: t("ctx_prev_minutes", CONT), def: true});
@@ -815,7 +841,54 @@ function typingName(ev){
   if (ev.role === "secretary" && ev.agent) return t("secretary_agent", {agent: ev.agent});
   return ev.speaker;
 }
-function renderTyping(){ $("#typing").innerHTML = [...typingSet.values()].map(ev=>`<span>${esc(t("is_speaking",{who:typingName(ev)}))}</span>`).join(""); }
+function renderTyping(){
+  $("#typing").innerHTML = [...typingSet.values()].map(ev=>`<span>${esc(t("is_speaking",{who:typingName(ev)}))}${ev.started ? ` <b class="tm" data-start="${ev.started}" data-due="${ev.deadline}"></b>` : ""}</span>`).join("");
+  tickTimers();
+}
+
+// how long each open task has been running, against its limit 
+const mmss = sec => { sec = Math.max(0, Math.floor(sec)); return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`; };
+function tickTimers(){
+  const now = Date.now()/1000;   // the server runs on this machine, so its clock is ours
+  document.querySelectorAll(".tm[data-start]").forEach(el => {
+    const used = now - +el.dataset.start, limit = +el.dataset.due - +el.dataset.start;
+    el.textContent = t("timer", {used: mmss(used), limit: mmss(limit)});
+    el.classList.toggle("late", +el.dataset.due - now < 60);
+  });
+}
+setInterval(tickTimers, 1000);
+
+// drag the lines between the columns to resize them; the widths are remembered
+(function(){
+  const main = document.querySelector("main"), KEY = "council-cols";
+  const set = (k, px) => main.style.setProperty(k, px + "px");
+  try { const w = JSON.parse(localStorage.getItem(KEY) || "{}"); if (w.l) set("--lw", w.l); if (w.r) set("--rw", w.r); } catch(e){}
+  for (const [id, side] of [["gutL", "l"], ["gutR", "r"]]){
+    const g = document.getElementById(id);
+    g.title = t("drag_resize");
+    g.addEventListener("pointerdown", e => {
+      e.preventDefault(); g.setPointerCapture(e.pointerId);
+      g.classList.add("drag"); document.body.classList.add("resizing");
+      const box = main.getBoundingClientRect();
+      const move = ev => {
+        const other = parseFloat(getComputedStyle(main).getPropertyValue(side === "l" ? "--rw" : "--lw")) || 340;
+        const max = box.width - other - 320;            // keep the discussion at least 320px wide
+        const w = side === "l" ? ev.clientX - box.left : box.right - ev.clientX;
+        set(side === "l" ? "--lw" : "--rw", Math.round(Math.max(220, Math.min(max, w))));
+      };
+      const up = () => {
+        g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up);
+        g.classList.remove("drag"); document.body.classList.remove("resizing");
+        const cs = getComputedStyle(main);
+        try { localStorage.setItem(KEY, JSON.stringify({l: parseFloat(cs.getPropertyValue("--lw")) || null,
+                                                         r: parseFloat(cs.getPropertyValue("--rw")) || null})); } catch(e){}
+      };
+      g.addEventListener("pointermove", move); g.addEventListener("pointerup", up);
+    });
+    g.addEventListener("dblclick", () => { main.style.removeProperty(side === "l" ? "--lw" : "--rw");
+      try { const w = JSON.parse(localStorage.getItem(KEY) || "{}"); delete w[side]; localStorage.setItem(KEY, JSON.stringify(w)); } catch(e){} });
+  }
+})();
 
 // text of a server event in the current language (falls back to the server's English text)
 function evText(ev){
@@ -876,7 +949,10 @@ function handle(ev){
     renderTyping(); break;
   case "message": addMessage(ev); break;
   case "status": setStatus(ev); break;
-  case "state": renderMD($("#pane-state"), ev.text); break;
+  case "state":
+    if (ev.unused) $("#pane-state").innerHTML = `<div class="placeholder">${esc(t("state_unused"))}</div>`;
+    else renderMD($("#pane-state"), ev.text);
+    break;
   case "minutes": renderMD($("#pane-minutes"), ev.text); document.querySelector('.tabs button[data-p="minutes"]').click(); break;
   case "done": sys(evText(ev)); break;
   case "error": sys(evText(ev), true); break;
@@ -894,8 +970,8 @@ function renderPeople(list){
     <div class="person ${p.active?"":"gone"}">
       ${canMove ? `<span style="display:flex;flex-direction:column"><button class="mv" title="${esc(t("move_up"))}" data-move="${esc(p.id)}" data-dir="-1" ${i===0?"disabled":""}>▲</button><button class="mv" title="${esc(t("move_down"))}" data-move="${esc(p.id)}" data-dir="1" ${i===list.length-1?"disabled":""}>▼</button></span>` : ""}
       <span class="av" style="background:${colorFor(p.id)}" title="${esc(p.label)}">${esc(avatarText(p.label))}</span>
-      <span class="nm" title="${esc(p.name)}"><b>${esc(p.label)}</b> · ${esc(p.name)}<span class="st"> · ${esc(t(p.kind==="invited"?"called_by_room":"via_link"))}</span></span>
-      <span class="st">${esc(p.kind==="joined" && p.active && !p.online ? t("may_dropped") : t("st_"+p.state))}</span>
+      <span class="nm"><b>${esc(p.label)}</b> · ${esc(p.name)}
+        <span class="sub">${esc(t(p.kind==="invited"?"called_by_room":"via_link"))} · ${esc(p.kind==="joined" && p.active && !p.online ? t("may_dropped") : t("st_"+p.state))}${p.active && p.task_started ? ` · <span class="tm" data-start="${p.task_started}" data-due="${p.task_deadline}"></span>` : ""}</span></span>
       ${canSkip && p.active && p.state === "speaking" ? `<button class="skip" title="${esc(t("skip_speaker_title"))}" data-skip="${esc(p.id)}">${esc(t("skip_speaker"))}</button>` : ""}
       ${p.active?`<button class="x" title="${esc(t("remove"))}" data-kick="${esc(p.id)}">×</button>`:""}
     </div>`).join("") : `<div class="hint" style="margin:0">${esc(t("nobody_joined"))}</div>`;
@@ -980,6 +1056,7 @@ function setStatus(s){
   $("#mode2").value = s.mode; setSeg("#order2", s.order);
   $("#rleft").textContent = s.rounds_left;
   $("#rcap").textContent = t("rcap", {done: s.done, max: s.max_rounds});
+  if (s.round_timeout) $("#tlimit").textContent = t("turn_limit_now", {t: mmss(s.round_timeout)});
   $("#roundbox").style.display = s.phase==="running" && s.in_round ? "block" : "none";
   $("#waitbox").style.display = s.phase==="running" && s.waiting ? "block" : "none";
   $("#nextBtn").textContent = t(s.rounds_left > 0 ? "next_round" : "end_and_minutes");

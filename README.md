@@ -35,7 +35,7 @@ Your browser opens at http://127.0.0.1:8765.
 3. Pick the speaking order (one at a time by default, in the order of the participant list, which you can rearrange with the arrows) and click **Start discussion**. Others can still join later; they take part from the next round.
 4. Whatever anyone says, the host included, reaches every participant right away (except in the blind round), so everyone can think while others speak. If the current speaker is stuck, **Skip for now** lets the next one go first; the skipped one can still submit later in the round. After each round, change the mode, rounds or order, say something, or remove a participant.
 5. Between rounds, **One closing round, then the minutes** runs a last round in which everyone states a final position, separates what is new from restatements, and says what is still missing. Or click **Write minutes and end** directly and choose the secretary: a participant still in the meeting (it sees code names only, and the minutes get a code-name key), or an agent the room calls itself. If it does not deliver, you pick again. You can also end without minutes (after a confirmation); the transcript is kept either way.
-6. The minutes and updated `board/state.md` go to every participant. Each one replies `CONFIRMED` and leaves, or sends additions; you then send the minutes back to a secretary to revise, or append the additions. When everyone has left, click **End meeting**: the records are committed with `git commit`.
+6. The minutes and updated `board/state.md` go to every participant. Each one replies `CONFIRMED` (and waits until everyone has confirmed, then all leave together), or sends additions that everyone sees; you then send the minutes back to a secretary to revise, or append the additions. When everyone has left, click **End meeting**: the records are committed with `git commit`.
 
 Want to try the UI first? `python3 council_web.py --mock` makes agents called by the meeting room give fake answers (agents joining via the link are still real).
 
@@ -73,13 +73,17 @@ Each message ends with a status line `@@ new_points=yes|no agree=yes|no`. The me
 
 ```
 board/
-  state.md                     current results and their status, kept by the secretary
+  state.md                     shared research state: current results and their status
   handoffs/*.md                handoff documents you pasted in
   sessions/<time>-<topic>/
     config.json                settings of this meeting
     transcript.md              full transcript (real names), written after every round
     minutes.md                 minutes
+    state.md                   the state this meeting ended with
+    state_before.md            copy of the shared state.md before the meeting (if it used it)
 ```
+
+The shared `state.md` carries a line of research across meetings. A new meeting uses it only if you tick it under background files (it is ticked by default when you continue an earlier meeting). A meeting that does not use it leaves it untouched: its secretary writes a fresh state into the meeting's own folder.
 
 `state.md` marks each result as conjecture / sketch / disputed / numerically checked / cross-reviewed / refuted / verified in Lean, and keeps a "To formalize" list. Lean verification is meant to run as a separate step, not during the discussion.
 

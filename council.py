@@ -424,22 +424,34 @@ def git(repo, *args):
     return r.returncode == 0
 
 
+def uses_shared_state(cfg):
+    """Whether this meeting reads (and so may update) the board's shared board/state.md."""
+    return "state.md" in cfg.get("context_files", [])
+
+
 def secretary_prompt(cfg, board, entries, transcript=None, intro=None):
     state_path = board / "state.md"
-    old_state = state_path.read_text(encoding="utf-8") if state_path.exists() else "(none yet)"
+    if not uses_shared_state(cfg):
+        old_state = "(none: this meeting starts a fresh state of its own)"
+    else:
+        old_state = state_path.read_text(encoding="utf-8") if state_path.exists() else "(none yet)"
     return SECRETARY_PROMPT.format(intro=intro or SECRETARY_INTRO, topic=cfg["topic"], state=old_state,
                                    transcript=transcript or full_transcript(entries))
 
 
 def apply_secretary_output(cfg, board, session_dir, raw, legend=""):
-    """Write minutes.md (and state.md if the format is right); returns the commit message."""
+    """Write minutes.md and this meeting's state.md into the session folder (if the format is right);
+    the shared board/state.md is replaced only when this meeting used it. Returns the commit message."""
     m = re.search(r"=====MINUTES=====(.*?)=====STATE=====(.*?)=====COMMIT=====(.*)", raw, re.S)
     if not m:
         print("[secretary output was not in the expected format: saved as minutes.md, state.md unchanged]")
         (session_dir / "minutes.md").write_text(raw + legend, encoding="utf-8")
         return f"board: {cfg['topic'][:40]} (minutes in unexpected format)"
     (session_dir / "minutes.md").write_text(m.group(1).strip() + "\n" + legend, encoding="utf-8")
-    (board / "state.md").write_text(m.group(2).strip() + "\n", encoding="utf-8")
+    state = m.group(2).strip() + "\n"
+    (session_dir / "state.md").write_text(state, encoding="utf-8")
+    if uses_shared_state(cfg):
+        (board / "state.md").write_text(state, encoding="utf-8")
     print(m.group(1).strip())
     commit = m.group(3).strip()
     return commit.splitlines()[0] if commit else "board: update"
