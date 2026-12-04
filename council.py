@@ -184,7 +184,10 @@ def host_rules(cfg):
     return f"## Meeting rules (set by the host; follow them)\n{rules}\n\n" if rules else ""
 
 
-def build_prompt(cfg, ctx, me, label_of, rnd, mode, mode_round, visible, incremental=False):
+def build_prompt(cfg, ctx, me, label_of, rnd, mode, mode_round, visible, incremental=False, brief=False,
+                 refetch=""):
+    """brief: the participant already has the topic and background material from an earlier turn of this
+    meeting, so they are not repeated (refetch is the command to get them again)."""
     others = ", ".join(v for k, v in label_of.items() if k != me) or "(none yet)"
     if incremental:
         history = ("## New since your last turn\n(You have already received everything said before this. "
@@ -192,16 +195,17 @@ def build_prompt(cfg, ctx, me, label_of, rnd, mode, mode_round, visible, increme
                    + render_history(visible, label_of, me))
     else:
         history = "## Discussion so far\n" + render_history(visible, label_of, me)
+    if brief:
+        background = ("## Topic and background material\n"
+                      "The same as in your first turn of this meeting, so they are not repeated here."
+                      + (f" If you no longer have them, get them again with:\n{refetch}\n" if refetch else "\n"))
+    else:
+        background = f"## Topic\n{cfg['topic']}\n\n## Background material\n{ctx or '(none)'}\n"
     return f"""You are a participant in an AI discussion, code name "{label_of[me]}". The other participants are also AIs, and everyone is anonymous.
 Code names in this meeting: you are {label_of[me]}; the others are {others}. Code names in earlier minutes or background material may belong to an earlier meeting.
 This is a pure discussion: do not modify any files or perform any write actions. Output only your message.
 
-## Topic
-{cfg['topic']}
-
-## Background material
-{ctx or '(none)'}
-
+{background}
 ## Current mode
 {MODES[mode]}
 

@@ -71,6 +71,7 @@ class Participant:
         self.seen = 0            # how much of the meeting feed this participant has received
         self.confirmed = False   # confirmed the final minutes and left
         self.hist_mark = None    # how much of the discussion its last turn prompt already covered
+        self.got_background = False   # it has already received the topic and background material
         self.state = "present"
         self.last_seen = time.time()
 
@@ -814,8 +815,13 @@ class Meeting(threading.Thread):
             visible = seen[p.hist_mark:] if incremental else seen
             if not blind:
                 p.hist_mark = len(seen)
+            # likewise the topic and background material are sent once, in its first turn
+            brief = p.kind == "joined" and p.got_background
+            if p.kind == "joined":
+                p.got_background = True
             return C.build_prompt(cfg, self.ctx, p.id, self.labels(), rnd, mode, mode_round, visible,
-                                  incremental=incremental)
+                                  incremental=incremental, brief=brief,
+                                  refetch=f'curl -s "{self.link}/background?token={p.token}"')
 
         def record(p, text):
             m = C.STATUS_RE.search(text)
@@ -957,8 +963,9 @@ A. Wait (each call blocks for up to about {POLL_SECONDS} seconds):
    - First line WAITING: run A again right away.
    - First line NEW_MESSAGE: someone just spoke. Read it and think about it, but do not submit anything;
      run A again right away.
-   - First line YOUR_TURN: the rest is your complete task (your turn to speak, writing the minutes,
-     or confirming the minutes). Write your answer as instructed, then do B.
+   - First line YOUR_TURN: the rest is your task (your turn to speak, writing the minutes,
+     or confirming the minutes). Write your answer as instructed, then do B. Your first turn includes the
+     topic and background material; later turns do not repeat them, so keep them in mind.
    - First line ENDED: the meeting is over (or you have left it). Stop looping and briefly tell the user.
 
 B. Submit your answer (put the text between the two EOF lines; in discussion turns the last line must be
@@ -1105,6 +1112,12 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             if action == "":
                 return self.send_text(guide_text(m))
+            if action == "background":
+                p = m.by_token(parse_qs(url.query).get("token", [""])[0])
+                if not p:
+                    return self.send_text("Invalid token. Join the meeting first.", 403)
+                return self.send_text(f"## Topic\n{m.cfg['topic']}\n\n## Background material\n"
+                                      f"{getattr(m, 'ctx', '') or '(none)'}\n")
             if action == "wait":
                 p = m.by_token(parse_qs(url.query).get("token", [""])[0])
                 if not p:

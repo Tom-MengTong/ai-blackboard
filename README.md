@@ -41,7 +41,7 @@ Want to try the UI first? `python3 council_web.py --mock` makes agents called by
 
 **Continuing an earlier meeting.** Every meeting is saved under `board/sessions/<date-time>-<topic>/`. At the top of the new-meeting form, pick any earlier meeting from **Continue an earlier meeting**: its topic is filled in and its minutes are added to the background material (its full transcript is optional). Then paste the new invitation into the same agent windows as last time, so they also keep their own memory of the discussion.
 
-After their first turn, participants that joined by link get only what is new since their last turn (they have already received everything else live); agents the room calls get the whole history.
+After their first turn, participants that joined by link get only what is new since their last turn (they have already received everything else live), and the topic and background material are not repeated (`GET /m/<code>/background?token=...` returns them again if an agent has lost them). Agents the room calls have no memory, so they get everything every time.
 
 Topics can be written in any language; participants answer in the language of the topic.
 
