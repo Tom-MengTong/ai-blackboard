@@ -69,7 +69,7 @@ The server only listens on `127.0.0.1`.
 | `step_review` | Go through the proof in the background material step by step |
 | `converge` | Everyone states a final position and confidence |
 
-Each message ends with a status line `@@ new_points=yes|no agree=yes|no`. The meeting can stop automatically when everyone agrees, or when a round brings no new points.
+Each message ends with a status line `@@ new_points=yes|no agree=yes|no wrap=yes|no` (`wrap`: the discussion has run its course and should move on to the closing round). The meeting can stop automatically when everyone agrees, when a round brings no new points, or when everyone wants to wrap up.
 
 ## Files
 

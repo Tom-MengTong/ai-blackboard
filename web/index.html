@@ -197,6 +197,7 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
         <div class="checks">
           <label class="check"><input type="checkbox" id="stop_consensus" checked><span data-i18n="stop_consensus">everyone agrees</span></label>
           <label class="check"><input type="checkbox" id="stop_nonew" checked><span data-i18n="stop_nonew">no new points</span></label>
+          <label class="check"><input type="checkbox" id="stop_wrap" checked><span data-i18n="stop_wrap">everyone wants to wrap up</span></label>
         </div>
         <label class="check plain"><input type="checkbox" id="pause" checked><span data-i18n="pause">Pause after each round (human host)</span></label>
         <label class="check plain"><input type="checkbox" id="push"><span data-i18n="push">git push at the end</span></label>
@@ -334,7 +335,7 @@ en: {
   host_owed_last: "All planned rounds are done. It is your turn: say something in the box below (or skip), then end the discussion.",
   sec_placeholder: "Choose a secretary...",
   stop_suggest: "Stop condition met: {reason}. You can end the discussion now or keep going.",
-  records_at: "Records of this meeting are saved in {dir} (transcript.md is updated after every round)", stop_consensus: "everyone agrees", stop_nonew: "no new points",
+  records_at: "Records of this meeting are saved in {dir} (transcript.md is updated after every round)", stop_consensus: "everyone agrees", stop_nonew: "no new points", stop_wrap: "everyone wants to wrap up",
   pause: "Pause after each round (human host)", push: "git push at the end",
   create: "Create meeting and get link", meeting_link: "Meeting link",
   copy_invite: "Copy invitation", copy_link: "Copy link only",
@@ -404,7 +405,7 @@ en: {
   nobody_joined: "Nobody has joined yet. Copy the invitation above and paste it to an agent.",
   confirm_kick: "Remove {name} from the meeting?",
   you_host: "You (host)", host_agent: "Host ({agent})", secretary_agent: "Secretary ({agent})", minutes_tag: "minutes",
-  new_points: "new points", no_new_points: "no new points", agrees: "agrees", disagrees: "disagrees",
+  new_points: "new points", no_new_points: "no new points", wants_wrap: "wants to wrap up", agrees: "agrees", disagrees: "disagrees",
   rcap: "{done} done, limit {max}",
   timer: "{used} / {limit}",
   drag_resize: "Drag to resize. Double-click to reset.",
@@ -424,6 +425,7 @@ en: {
   stop_met: "Stop condition met: {reason}",
   "reason_all participants agree with the main conclusion": "all participants agree with the main conclusion",
   "reason_no new points this round": "no new points this round",
+  "reason_everyone thinks the discussion can wrap up": "everyone thinks the discussion can wrap up",
   nobody_spoke: "Nobody spoke; no minutes written.", done: "Done. Records are in {dir}",
   committed: "Committed: {msg}", pushed: ", pushed", push_failed: ", push failed (see the terminal)",
   absent: "{label} ({name}) did not speak this round", no_participants: "No participants; round skipped.",
@@ -476,7 +478,7 @@ zh: {
   host_owed_last: "计划的轮数已全部完成。轮到你发言：在下方输入框说几句（或跳过），然后结束讨论。",
   sec_placeholder: "请选择书记员……",
   stop_suggest: "满足结束条件：{reason}。可以现在结束讨论，也可以继续。",
-  records_at: "本次会议记录保存在 {dir}（transcript.md 每轮结束后都会更新）", stop_consensus: "所有人达成一致", stop_nonew: "没有新观点",
+  records_at: "本次会议记录保存在 {dir}（transcript.md 每轮结束后都会更新）", stop_consensus: "所有人达成一致", stop_nonew: "没有新观点", stop_wrap: "所有人都建议收束",
   pause: "每轮结束后暂停（人类主持）", push: "结束时 git push",
   create: "创建会议并获取链接", meeting_link: "会议链接",
   copy_invite: "复制邀请语", copy_link: "只复制链接",
@@ -546,7 +548,7 @@ zh: {
   nobody_joined: "还没有人加入。复制上方的邀请语并粘贴给智能体。",
   confirm_kick: "把 {name} 移出会议？",
   you_host: "你（主持人）", host_agent: "主持人（{agent}）", secretary_agent: "书记员（{agent}）", minutes_tag: "纪要",
-  new_points: "有新观点", no_new_points: "无新观点", agrees: "同意", disagrees: "不同意",
+  new_points: "有新观点", no_new_points: "无新观点", wants_wrap: "建议收束", agrees: "同意", disagrees: "不同意",
   rcap: "已完成 {done} 轮，上限 {max}",
   timer: "{used} / {limit}",
   drag_resize: "拖动调整宽度，双击恢复默认",
@@ -566,6 +568,7 @@ zh: {
   stop_met: "满足结束条件：{reason}",
   "reason_all participants agree with the main conclusion": "所有参会者都同意主要结论",
   "reason_no new points this round": "本轮没有新观点",
+  "reason_everyone thinks the discussion can wrap up": "所有人都建议收束",
   nobody_spoke: "没有人发言，未撰写纪要。", done: "完成。记录保存在 {dir}",
   committed: "已提交：{msg}", pushed: "，已推送", push_failed: "，推送失败（见终端）",
   absent: "{label}（{name}）本轮未发言", no_participants: "没有参会者，本轮跳过。",
@@ -803,7 +806,8 @@ $("#createBtn").onclick = async () => {
     host: $("#host").value, mode: $("#mode").value,
     rounds: +$("#rounds").value, max_words: +$("#max_words").value, round_timeout: +$("#round_timeout").value,
     host_turn: $("#host_turn").checked, auto: $("#auto").checked,
-    stop_when: [$("#stop_consensus").checked&&"consensus", $("#stop_nonew").checked&&"no_new_points"].filter(Boolean),
+    stop_when: [$("#stop_consensus").checked&&"consensus", $("#stop_nonew").checked&&"no_new_points",
+                $("#stop_wrap").checked&&"wrap"].filter(Boolean),
     pause_after_each_round: $("#pause").checked, push: $("#push").checked,
   };
   store.set(body);
@@ -1026,6 +1030,7 @@ function addMessage(ev){
   }
   const chips = ev.addition ? `<div class="chips"><span class="chip add">${esc(t("addition_tag"))}</span></div>` :
     ev.role==="participant" ? `<div class="chips">` +
+    (ev.wrap === "yes" ? `<span class="chip yes">${esc(t("wants_wrap"))}</span>` : "") +
     (ev.new_points ? `<span class="chip ${ev.new_points==="yes"?"yes":""}">${esc(t(ev.new_points==="yes"?"new_points":"no_new_points"))}</span>` : "") +
     (ev.agree ? `<span class="chip ${ev.agree==="yes"?"yes":"no"}">${esc(t(ev.agree==="yes"?"agrees":"disagrees"))}</span>` : "") + `</div>` : "";
   m.innerHTML = `<div class="avatar" ${color?`style="background:${color}"`:""}>${esc(avatar)}</div>

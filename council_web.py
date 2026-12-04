@@ -886,16 +886,13 @@ class Meeting(threading.Thread):
                                   refetch=f'curl -s "{self.link}/background?token={p.token}"')
 
         def record(p, text):
-            m = C.STATUS_RE.search(text)
-            entry = {"round": rnd, "mode": mode, "speaker": p.id, "text": text,
-                     "new_points": m.group(1).lower() if m else None,
-                     "agree": m.group(2).lower() if m else None}
+            entry = {"round": rnd, "mode": mode, "speaker": p.id, "text": text, **C.parse_status(text)}
             self.cur.append(entry)
             if not blind:
                 self.publish(entry)
             HUB.emit(type="message", role="participant", speaker=p.id, label=p.label,
                      kind=p.kind, text=C.strip_status(text), round=rnd,
-                     new_points=entry["new_points"], agree=entry["agree"])
+                     new_points=entry["new_points"], agree=entry["agree"], wrap=entry["wrap"])
 
         if not roster:
             HUB.emit(type="message", role="system", speaker="system", text="No participants; round skipped.",
@@ -1035,7 +1032,7 @@ B. Submit your answer (put the text between the two EOF lines; in discussion tur
 
 {s}
 Your message...
-@@ new_points=yes agree=no
+@@ new_points=yes agree=no wrap=no
 EOF
 
    Then go straight back to A.

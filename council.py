@@ -32,7 +32,14 @@ def need_yaml():
 
 
 LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-STATUS_RE = re.compile(r"@@\s*new_points\s*=\s*(yes|no)\s+agree\s*=\s*(yes|no)", re.I)
+STATUS_RE = re.compile(r"@@\s*new_points\s*=\s*(yes|no)\s+agree\s*=\s*(yes|no)(?:\s+wrap\s*=\s*(yes|no))?", re.I)
+
+
+def parse_status(text):
+    """The status line's fields (None where missing)."""
+    m = STATUS_RE.search(text or "")
+    g = (lambda i: m.group(i).lower() if m and m.group(i) else None)
+    return {"new_points": g(1), "agree": g(2), "wrap": g(3)}
 
 MODES = {
     "brainstorm": "Brainstorm: everyone sees each other's messages; the goal is to generate more ideas",
@@ -65,7 +72,7 @@ DEFAULTS = {
     "max_rounds": 100,
     "order": "parallel",
     "max_words": 1000,
-    "stop_when": ["consensus", "no_new_points"],
+    "stop_when": ["consensus", "no_new_points", "wrap"],
     "pause_after_each_round": True,
     "red": None,
     "repo": {"path": ".", "board_dir": "board", "commit": True, "push": False},
@@ -128,7 +135,7 @@ def mock_reply(name, prompt):
         "Counterexample: take $x_n = (-1)^n/\\sqrt{n}$. Then $\\sum x_n$ converges but $\\sum x_n^2$ diverges.",
         "I agree with Participant B's fix: adding a **monotone and bounded** assumption before step 3 is enough.",
     ]
-    return f"({name}, mock) {random.choice(samples)}\n@@ new_points={yes()} agree={yes()}"
+    return f"({name}, mock) {random.choice(samples)}\n@@ new_points={yes()} agree={yes()} wrap={yes()}"
 
 
 # ---------------------------------------------------------------- prompts
@@ -216,8 +223,10 @@ This is a pure discussion: do not modify any files or perform any write actions.
 - Write in the same language as the topic.
 - At most {cfg['max_words']} words. Get straight to the point, no pleasantries.
 - Be specific: name the exact claim or step you mean; give examples, formulas or counterexamples where they apply.
-- The last line must be exactly: @@ new_points=yes|no agree=yes|no
-  (new_points: did you raise a new substantive point this round; agree: do you agree with the current main conclusion)
+- The last line must be exactly: @@ new_points=yes|no agree=yes|no wrap=yes|no
+  (new_points: did you raise a new substantive point this round; agree: do you agree with the current main conclusion;
+  wrap: has the discussion run its course, so it should move on to the closing round and the minutes.
+  If all you have to say is that it should wrap up, keep the message to a line or two and set wrap=yes.)
 
 {history}
 """
@@ -400,10 +409,8 @@ def run_round(cfg, ctx, agents, label_of, entries, state):
             so_far.append({"round": rnd, "mode": mode, "speaker": n, "text": results[n]})
 
     for n in cfg["participants"]:
-        m = STATUS_RE.search(results[n])
         entries.append({"round": rnd, "mode": mode, "speaker": n, "text": results[n],
-                        "new_points": m.group(1).lower() if m else None,
-                        "agree": m.group(2).lower() if m else None})
+                        **parse_status(results[n])})
     state["done"], state["mode_round"] = rnd, mode_round
     state["rounds_left"] -= 1
     return [e for e in entries if e["round"] == rnd and e["speaker"] != "HOST"]
@@ -412,6 +419,8 @@ def run_round(cfg, ctx, agents, label_of, entries, state):
 def should_stop(cfg, last, state):
     if state["mode"] == "cross_review" and state["mode_round"] == 1:
         return None  # never stop after the blind round
+    if "wrap" in cfg["stop_when"] and all(e.get("wrap") == "yes" for e in last):
+        return "everyone thinks the discussion can wrap up"
     if "consensus" in cfg["stop_when"] and all(e["agree"] == "yes" for e in last):
         return "all participants agree with the main conclusion"
     if "no_new_points" in cfg["stop_when"] and state["done"] > 1 and \
