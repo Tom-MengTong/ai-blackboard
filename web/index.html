@@ -195,7 +195,7 @@ summary{cursor:pointer;font-size:12px;color:var(--muted)}
         <div class="checks" id="invited"></div>
         <label data-i18n="stop_when">Stop automatically when</label>
         <div class="checks">
-          <label class="check"><input type="checkbox" id="stop_consensus" checked><span data-i18n="stop_consensus">everyone agrees</span></label>
+          <label class="check"><input type="checkbox" id="stop_consensus" checked><span data-i18n="stop_consensus">everyone agrees, with no new points</span></label>
           <label class="check"><input type="checkbox" id="stop_nonew" checked><span data-i18n="stop_nonew">no new points</span></label>
           <label class="check"><input type="checkbox" id="stop_wrap" checked><span data-i18n="stop_wrap">everyone wants to wrap up</span></label>
         </div>
@@ -335,7 +335,7 @@ en: {
   host_owed_last: "All planned rounds are done. It is your turn: say something in the box below (or skip), then end the discussion.",
   sec_placeholder: "Choose a secretary...",
   stop_suggest: "Stop condition met: {reason}. You can end the discussion now or keep going.",
-  records_at: "Records of this meeting are saved in {dir} (transcript.md is updated after every round)", stop_consensus: "everyone agrees", stop_nonew: "no new points", stop_wrap: "everyone wants to wrap up",
+  records_at: "Records of this meeting are saved in {dir} (transcript.md is updated after every round)", stop_consensus: "everyone agrees, with no new points", stop_nonew: "no new points", stop_wrap: "everyone wants to wrap up",
   pause: "Pause after each round (human host)", push: "git push at the end",
   create: "Create meeting and get link", meeting_link: "Meeting link",
   copy_invite: "Copy invitation", copy_link: "Copy link only",
@@ -423,7 +423,7 @@ en: {
   error_stopped: "The meeting stopped because of an error: {error}",
   cancelled: "The meeting was cancelled before it started.",
   stop_met: "Stop condition met: {reason}",
-  "reason_all participants agree with the main conclusion": "all participants agree with the main conclusion",
+  "reason_all participants agree with the main conclusion and raised no new points": "all participants agree with the main conclusion and raised no new points",
   "reason_no new points this round": "no new points this round",
   "reason_everyone thinks the discussion can wrap up": "everyone thinks the discussion can wrap up",
   nobody_spoke: "Nobody spoke; no minutes written.", done: "Done. Records are in {dir}",
@@ -478,7 +478,7 @@ zh: {
   host_owed_last: "计划的轮数已全部完成。轮到你发言：在下方输入框说几句（或跳过），然后结束讨论。",
   sec_placeholder: "请选择书记员……",
   stop_suggest: "满足结束条件：{reason}。可以现在结束讨论，也可以继续。",
-  records_at: "本次会议记录保存在 {dir}（transcript.md 每轮结束后都会更新）", stop_consensus: "所有人达成一致", stop_nonew: "没有新观点", stop_wrap: "所有人都建议收束",
+  records_at: "本次会议记录保存在 {dir}（transcript.md 每轮结束后都会更新）", stop_consensus: "所有人达成一致且无新观点", stop_nonew: "没有新观点", stop_wrap: "所有人都建议收束",
   pause: "每轮结束后暂停（人类主持）", push: "结束时 git push",
   create: "创建会议并获取链接", meeting_link: "会议链接",
   copy_invite: "复制邀请语", copy_link: "只复制链接",
@@ -566,7 +566,7 @@ zh: {
   error_stopped: "会议因错误而停止：{error}",
   cancelled: "会议在开始前已取消。",
   stop_met: "满足结束条件：{reason}",
-  "reason_all participants agree with the main conclusion": "所有参会者都同意主要结论",
+  "reason_all participants agree with the main conclusion and raised no new points": "所有参会者都同意主要结论，且本轮没有新观点",
   "reason_no new points this round": "本轮没有新观点",
   "reason_everyone thinks the discussion can wrap up": "所有人都建议收束",
   nobody_spoke: "没有人发言，未撰写纪要。", done: "完成。记录保存在 {dir}",

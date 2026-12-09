@@ -421,8 +421,8 @@ def should_stop(cfg, last, state):
         return None  # never stop after the blind round
     if "wrap" in cfg["stop_when"] and all(e.get("wrap") == "yes" for e in last):
         return "everyone thinks the discussion can wrap up"
-    if "consensus" in cfg["stop_when"] and all(e["agree"] == "yes" for e in last):
-        return "all participants agree with the main conclusion"
+    if "consensus" in cfg["stop_when"] and all(e["agree"] == "yes" and e["new_points"] == "no" for e in last):
+        return "all participants agree with the main conclusion and raised no new points"
     if "no_new_points" in cfg["stop_when"] and state["done"] > 1 and \
             all(e["new_points"] == "no" for e in last):
         return "no new points this round"
