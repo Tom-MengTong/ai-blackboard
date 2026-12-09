@@ -41,6 +41,9 @@ main{display:grid;grid-template-columns:var(--lw,310px) minmax(0,1fr) var(--rw,3
 #gutL{left:var(--lw,310px)}#gutR{left:calc(100% - var(--rw,340px))}
 body.resizing{cursor:col-resize;user-select:none}
 aside,section{min-height:0}
+/* each column scrolls on its own; position:relative keeps KaTeX's hidden absolute-positioned
+   MathML inside its column, so it cannot stretch the page below the window */
+#log,.pane,.side{position:relative}
 .side{border-right:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px}
 .board{border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
 h2{font-size:13px;margin:0 0 10px;color:var(--muted);font-weight:600;letter-spacing:.02em}
